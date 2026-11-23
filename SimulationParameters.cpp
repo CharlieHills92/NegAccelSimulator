@@ -758,6 +758,12 @@ SimulationParameters::SimulationParameters()
     MG_COARSE_RELAXATION(1.7),
     MG_COARSE_MAX_ITERATIONS(10000U),
     MG_LOCAL_PLASMA_MAX_ITERATIONS(1U),
+    SOLVER_SCHEDULE_ENABLED(0U),
+    SOLVER_SCHEDULE_EARLY_EPS(1.0e-3),
+    SOLVER_SCHEDULE_EARLY_NEWTON_EPS(1.0e-2),
+    SOLVER_SCHEDULE_TIGHTEN_LAST(5U),
+    DAMP_FIRST_DEPOSIT(0U),
+    PLASMA_MODEL_FROM_FIRST_ITERATION(0U),
       EXT_GAP(0.0),
       DOMAIN_X_SIZE(-1.0),
       DOMAIN_Y_SIZE(-1.0),
@@ -1158,6 +1164,26 @@ void SimulationParameters::parseJsonFile(const string& configFile) {
                     MG_LOCAL_PLASMA_MAX_ITERATIONS = multigrid.at("localPlasmaMaxIterations").get<uint>();
                 }
             }
+            if (solver.contains("plasmaModelFromFirstIteration")) {
+                PLASMA_MODEL_FROM_FIRST_ITERATION =
+                    solver.at("plasmaModelFromFirstIteration").get<bool>() ? 1U : 0U;
+            }
+            if (hasObject(solver, "toleranceSchedule")) {
+                const json& schedule = solver.at("toleranceSchedule");
+                if (schedule.contains("enabled")) {
+                    SOLVER_SCHEDULE_ENABLED = schedule.at("enabled").get<bool>() ? 1U : 0U;
+                }
+                if (schedule.contains("earlyEps")) {
+                    SOLVER_SCHEDULE_EARLY_EPS = schedule.at("earlyEps").get<double>();
+                }
+                if (schedule.contains("earlyNewtonEps")) {
+                    SOLVER_SCHEDULE_EARLY_NEWTON_EPS = schedule.at("earlyNewtonEps").get<double>();
+                }
+                if (schedule.contains("tightenForLastIterations")) {
+                    SOLVER_SCHEDULE_TIGHTEN_LAST =
+                        schedule.at("tightenForLastIterations").get<uint>();
+                }
+            }
             if (solver.contains("plasmaModel")) {
                 SHIELD_MODEL = shieldModelFromType(solver.at("plasmaModel").get<string>());
             } else if (solver.contains("shieldModel")) {
@@ -1189,6 +1215,10 @@ void SimulationParameters::parseJsonFile(const string& configFile) {
 
         if (hasObject(simulation, "spaceCharge")) {
             const json& space_charge = simulation.at("spaceCharge");
+            if (space_charge.contains("dampFirstDeposit")) {
+                DAMP_FIRST_DEPOSIT =
+                    space_charge.at("dampFirstDeposit").get<bool>() ? 1U : 0U;
+            }
             if (space_charge.contains("alphaCoeff")) {
                 ALPHA_COEFF = space_charge.at("alphaCoeff").get<double>();
             }
@@ -1819,6 +1849,12 @@ void SimulationParameters::setDefaultValues() {
     MG_COARSE_RELAXATION = 1.7;
     MG_COARSE_MAX_ITERATIONS = 10000U;
     MG_LOCAL_PLASMA_MAX_ITERATIONS = 1U;
+    SOLVER_SCHEDULE_ENABLED = 0U;
+    SOLVER_SCHEDULE_EARLY_EPS = 1.0e-3;
+    SOLVER_SCHEDULE_EARLY_NEWTON_EPS = 1.0e-2;
+    SOLVER_SCHEDULE_TIGHTEN_LAST = 5U;
+    DAMP_FIRST_DEPOSIT = 0U;
+    PLASMA_MODEL_FROM_FIRST_ITERATION = 0U;
 
     EXT_GAP = 0.006;
     DOMAIN_X_SIZE = -1.0;

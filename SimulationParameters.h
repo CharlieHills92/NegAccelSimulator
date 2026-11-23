@@ -236,6 +236,14 @@ private:
     uint MG_COARSE_MAX_ITERATIONS;
     uint MG_LOCAL_PLASMA_MAX_ITERATIONS;
 
+    uint SOLVER_SCHEDULE_ENABLED;
+    double SOLVER_SCHEDULE_EARLY_EPS;
+    double SOLVER_SCHEDULE_EARLY_NEWTON_EPS;
+    uint SOLVER_SCHEDULE_TIGHTEN_LAST;
+
+    uint DAMP_FIRST_DEPOSIT;
+    uint PLASMA_MODEL_FROM_FIRST_ITERATION;
+
     double EXT_GAP;
 
     double DOMAIN_X_SIZE;
@@ -375,6 +383,86 @@ public:
     double getMGCoarseRelaxation() const { return MG_COARSE_RELAXATION; }
     uint getMGCoarseMaxIterations() const { return MG_COARSE_MAX_ITERATIONS; }
     uint getMGLocalPlasmaMaxIterations() const { return MG_LOCAL_PLASMA_MAX_ITERATIONS; }
+
+    /*! \brief Whether the Poisson solve is run at a looser tolerance on early iterations.
+     *
+     *  The outer loop is a Picard iteration: solve Poisson for the current space charge,
+     *  retrace, deposit a new charge density, repeat under an alpha relaxation. Every
+     *  intermediate solve is therefore discarded, so converging each one to the authored
+     *  tolerance buys nothing -- only the last few, which set the fixed point the
+     *  diagnostics are taken from, have to be tight.
+     *
+     *  Off by default, so a case that does not ask for it is bit-for-bit what it was.
+     */
+    bool getSolverScheduleEnabled() const { return SOLVER_SCHEDULE_ENABLED != 0U; }
+
+    /*! \brief Linear-solve tolerance for the early iterations.
+     *
+     *  Clamped so it can never be tighter than the authored eps: the schedule is only ever
+     *  allowed to make early iterations cheaper, never more expensive.
+     */
+    double getSolverScheduleEarlyEps() const {
+        return SOLVER_SCHEDULE_EARLY_EPS > BICGSTAB_EPS ? SOLVER_SCHEDULE_EARLY_EPS
+                                                        : BICGSTAB_EPS;
+    }
+
+    /*! \brief Newton tolerance for the early iterations, clamped the same way. */
+    double getSolverScheduleEarlyNewtonEps() const {
+        return SOLVER_SCHEDULE_EARLY_NEWTON_EPS > BICGSTAB_NEWTON_EPS
+                   ? SOLVER_SCHEDULE_EARLY_NEWTON_EPS
+                   : BICGSTAB_NEWTON_EPS;
+    }
+
+    /*! \brief Early multigrid CYCLE tolerance, clamped against the authored one.
+     *
+     *  Separate from getSolverScheduleEarlyEps() because the two solvers measure different
+     *  things and clamping the multigrid value against the BiCGSTAB residual tolerance would
+     *  be meaningless. The multigrid analogue of "how hard to drive this solve" is mgeps,
+     *  not eps: EpotMGSolver::set_eps() sets the coarsest-level SOR tolerance, which the
+     *  run setup never touches and which must keep its 1e-10 default.
+     */
+    double getSolverScheduleEarlyMGTolerance() const {
+        return SOLVER_SCHEDULE_EARLY_EPS > MG_TOLERANCE ? SOLVER_SCHEDULE_EARLY_EPS
+                                                        : MG_TOLERANCE;
+    }
+
+    /*! \brief How many trailing iterations run at the authored tolerances.
+     *
+     *  Never zero: the final iteration produces every diagnostic and every field export,
+     *  so it has to be solved at the tolerance the case asked for. A value at or above the
+     *  iteration count makes the schedule a no-op rather than an error.
+     */
+    uint getSolverScheduleTightenLastIterations() const {
+        return SOLVER_SCHEDULE_TIGHTEN_LAST < 1U ? 1U : SOLVER_SCHEDULE_TIGHTEN_LAST;
+    }
+
+    /*! \brief Whether the first space-charge deposit is relaxed like every other one.
+     *
+     *  The averaging step special-cases the first iteration and assigns the raw deposit at
+     *  full weight. That deposit is the least physical one in the run: the first Poisson
+     *  solve sees no space charge at all, so emission is not perveance-limited and the
+     *  extracted current overshoots badly. Handing it undamped to the first nonlinear solve
+     *  is what collapses the downstream current on iteration two.
+     *
+     *  Enabled, the first deposit goes through the same alpha relaxation as the rest, which
+     *  with scharge_ave still zero weights it alpha/(1+alpha). Off by default; this changes
+     *  the path to the fixed point, not the fixed point itself.
+     */
+    bool getDampFirstDeposit() const { return DAMP_FIRST_DEPOSIT != 0U; }
+
+    /*! \brief Whether the nonlinear plasma model is active from the very first solve.
+     *
+     *  Historically it is installed at the start of the second iteration, so the first trace
+     *  runs in a vacuum field and emits well above the perveance limit. Enabling it from the
+     *  first iteration makes that trace perveance-limited, so the overshoot never enters the
+     *  space charge in the first place.
+     *
+     *  Off by default. rho_h is computed from the particle database before the loop starts,
+     *  so the model has everything it needs at iteration zero.
+     */
+    bool getPlasmaModelFromFirstIteration() const {
+        return PLASMA_MODEL_FROM_FIRST_ITERATION != 0U;
+    }
 
     double getExtGap() const { return EXT_GAP; }
     double getEGExtJ() const { return EGEXTJ; }

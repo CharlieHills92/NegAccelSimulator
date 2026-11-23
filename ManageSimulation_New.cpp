@@ -360,7 +360,18 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             pdb = particleManager->getParticles();
         }
 
-        if (i == 1) {
+        // Iteration at which the nonlinear plasma model replaces the crude initial-plasma
+        // starting model. Historically the second one (i == 1), which leaves the FIRST trace
+        // running in a pure vacuum field: nothing limits the emitted current, so it
+        // overshoots the perveance limit badly (-293 mA at the extraction grid against -180
+        // converged on Multi_beamlet-2) and that overshoot is what the first nonlinear solve
+        // then has to digest. Installing it at i == 0 makes the very first trace
+        // perveance-limited instead. rho_h is computed before the loop, so nothing it needs
+        // is missing that early. Default keeps the historical iteration.
+        const uint plasma_model_iteration =
+            parameters->getPlasmaModelFromFirstIteration() ? 0U : 1U;
+
+        if (i == plasma_model_iteration) {
             // Set up plasma conditions for positive ions
             if (meniscus_type == 1U) {
                 ibsimu.message(1) << " Setting meniscus shield model in solver.\n";
@@ -393,19 +404,69 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             // std::cin >> xxx;
         }
 
-        // if (parameters->getSplitDomain() == 0) {
-        //     if (i < n_iterations/3) {
-        //         if (solver_type == 0) {
-        //             bicgstab_solver->set_eps(0.001);
-        //             bicgstab_solver->set_newton_eps(0.1);
-        //             solver->set_eps(0.001);
-        //             solver->set_newton_eps(0.1);                    
-        //         }
-        //     }
-        //     else {
-        //         // continue with default settings
-        //     }
-        // }
+        // Poisson tolerance schedule.
+        //
+        // The outer loop is a Picard iteration: solve for the current space charge, retrace,
+        // deposit a new charge density, relax, repeat. Every intermediate potential is
+        // therefore thrown away, so solving it to the authored tolerance is wasted work --
+        // only the trailing iterations, which set the fixed point the diagnostics and the
+        // field exports are taken from, have to be tight.
+        //
+        // Measured on Multi_beamlet-2 (94 M dof, nsimp plasma): the first iteration is
+        // linear and costs 160 BiCGSTAB iterations, while every nonlinear iteration after it
+        // runs the Newton loop to its cap and costs ~2200. The cap is reached every time --
+        // the solver prints "Maximum number of Newton-Raphson iterations" on each -- so the
+        // full price is paid for a solve that never reaches newtonEps anyway. Loosening the
+        // Newton tolerance early lets it converge in a few steps instead.
+        //
+        // Three invariants keep this from changing any answer:
+        //   - disabled by default, so an untouched case runs exactly as before;
+        //   - the last getSolverScheduleTightenLastIterations() iterations always restore
+        //     the authored tolerances, and that count is clamped to at least one;
+        //   - the early tolerances are clamped so they can only ever be looser than the
+        //     authored ones, never tighter.
+        //
+        // set_eps/set_newton_eps are not on the EpotSolver base class, so this dispatches on
+        // the concrete solver. Only BiCGSTAB has a Newton tolerance; the multigrid solver's
+        // nearest equivalent is its cycle tolerance.
+        if (parameters->getSolverScheduleEnabled()) {
+            const uint tighten_last = parameters->getSolverScheduleTightenLastIterations();
+            const bool tight = (i + tighten_last >= n_iterations);
+
+            if (solver_type == 0 && bicgstab_solver != nullptr) {
+                const double eps = tight ? parameters->getBiCGSTABEps()
+                                         : parameters->getSolverScheduleEarlyEps();
+                const double newton_eps =
+                    tight ? parameters->getBiCGSTABNewtonEps()
+                          : parameters->getSolverScheduleEarlyNewtonEps();
+                bicgstab_solver->set_eps(eps);
+                bicgstab_solver->set_newton_eps(newton_eps);
+                ibsimu.message(1) << "Iteration " << i+1 << "/" << n_iterations
+                                  << ": solver tolerance " << (tight ? "tight" : "loose")
+                                  << " (eps = " << eps << ", newtonEps = " << newton_eps
+                                  << ")" << endl;
+                logfile << " Tolerance schedule: iteration " << i+1 << " "
+                        << (tight ? "tight" : "loose") << ", eps = " << eps
+                        << ", newtonEps = " << newton_eps << "\n" << flush;
+            } else if (solver_type == 1 && mg_solver != nullptr) {
+                // Only mgeps, the multigrid CYCLE tolerance that createSolver sets from
+                // run.solver.multigrid.mgTolerance. Deliberately NOT set_eps(): on this
+                // solver that is the coarsest-level SOR tolerance, a different quantity with
+                // a 1e-10 default that the run setup never touches. Driving it from the
+                // BiCGSTAB residual tolerance, as an earlier version of this block did,
+                // loosened the coarse solve by six orders of magnitude -- and did so on the
+                // "tight" iterations that are supposed to restore authored accuracy.
+                const double mgeps = tight ? parameters->getMGTolerance()
+                                           : parameters->getSolverScheduleEarlyMGTolerance();
+                mg_solver->set_mgeps(mgeps);
+                ibsimu.message(1) << "Iteration " << i+1 << "/" << n_iterations
+                                  << ": solver tolerance " << (tight ? "tight" : "loose")
+                                  << " (mgTolerance = " << mgeps << ")" << endl;
+                logfile << " Tolerance schedule: iteration " << i+1 << " "
+                        << (tight ? "tight" : "loose") << ", mgTolerance = " << mgeps
+                        << "\n" << flush;
+            }
+        }
 
         ibsimu.message(1) << "Iteration " << i+1 << "/" << n_iterations << ": solving Poisson..." << endl;
         solver->solve(*epot, scharge_ave);
@@ -597,7 +658,15 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
 
         // Space charge averaging: scharge_ave = (scharge_old + alpha*scharge_new) / (1+alpha)
         // scharge is NOT modified in-place so the saved file contains the true last-iteration scharge.
-        if (i == 0) {
+        //
+        // The i == 0 special case hands the first deposit over at FULL weight. That deposit
+        // is the least physical one in the run -- the first solve has no space charge, so
+        // emission is not perveance-limited -- and giving it to the first nonlinear solve
+        // undamped is what empties the accelerator on iteration two in every run. Damping it
+        // routes it through the same relaxation as every other deposit; with scharge_ave
+        // still zero that weights it alpha/(1+alpha) rather than 1. Off by default, and it
+        // moves the path to the fixed point, not the fixed point.
+        if (i == 0 && !parameters->getDampFirstDeposit()) {
             scharge_ave = *scharge;
         } else {
             double coef = parameters->getAlphaCoeff();
