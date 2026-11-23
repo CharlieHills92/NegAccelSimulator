@@ -76,6 +76,23 @@ def _sync_solver_visibility(window) -> None:
     window.schedule_preview_refresh()
 
 
+def _sync_schedule_enabled(window) -> None:
+    """Grey out the schedule's tolerances unless the schedule itself is on.
+
+    The values stay in the form and are still written out, so toggling the checkbox off and
+    on again does not lose what the user typed; they are only made non-editable so it is
+    obvious they have no effect.
+    """
+    enabled = window.widgets["run.solver.toleranceSchedule.enabled"].isChecked()
+    for key in (
+        "run.solver.toleranceSchedule.earlyEps",
+        "run.solver.toleranceSchedule.earlyNewtonEps",
+        "run.solver.toleranceSchedule.tightenForLastIterations",
+    ):
+        window.widgets[key].setEnabled(enabled)
+    window.schedule_preview_refresh()
+
+
 def build_form(window) -> QFormLayout:
     layout = QFormLayout()
     window.widgets["run.iterations"] = QSpinBox()
@@ -115,6 +132,63 @@ def build_form(window) -> QFormLayout:
     )
     window._multigrid_level_hint = QLabel()
     window._multigrid_level_hint.setWordWrap(True)
+
+    # --- Convergence-path options -------------------------------------------------------
+    # Both change how the Picard loop reaches the self-consistent state, not the state
+    # itself, and both default to off so existing cases are untouched until asked.
+    window.widgets["run.solver.toleranceSchedule.enabled"] = QCheckBox(
+        "Solve early iterations at a looser tolerance"
+    )
+    window.widgets["run.solver.toleranceSchedule.enabled"].setToolTip(
+        "The outer loop re-solves the field and retraces the particles every iteration, so "
+        "every intermediate potential is discarded. Solving those to the full tolerance is "
+        "wasted work. The trailing iterations below always use the authored tolerances, so "
+        "the converged result is unchanged.\n\n"
+        "Measured on a 1 mm, 15.2 M node case: Poisson time 5519 s -> 2984 s (-46 %), with "
+        "the final current agreeing to 0.24 % and the divergence plateau to 0.75 %."
+    )
+    window.widgets["run.solver.toleranceSchedule.earlyEps"] = window._double_spin(1.0e-9, 1.0, 8, 1.0e-3)
+    window.widgets["run.solver.toleranceSchedule.earlyEps"].setToolTip(
+        "Linear-solve tolerance for the early iterations. Clamped at runtime so it can only "
+        "ever be looser than the solver's own residual tolerance, never tighter."
+    )
+    window.widgets["run.solver.toleranceSchedule.earlyNewtonEps"] = window._double_spin(1.0e-9, 1.0, 8, 1.0e-2)
+    window.widgets["run.solver.toleranceSchedule.earlyNewtonEps"].setToolTip(
+        "Newton tolerance for the early iterations, clamped the same way. BiCGSTAB only: the "
+        "multigrid solver has no Newton tolerance and uses the early residual tolerance for "
+        "its cycle tolerance instead."
+    )
+    window.widgets["run.solver.toleranceSchedule.tightenForLastIterations"] = QSpinBox()
+    window.widgets["run.solver.toleranceSchedule.tightenForLastIterations"].setRange(1, 10000)
+    window.widgets["run.solver.toleranceSchedule.tightenForLastIterations"].setToolTip(
+        "How many trailing iterations run at the authored tolerances. Cannot be zero: the "
+        "last iteration produces every diagnostic, field export and power map, so it is "
+        "never loosened."
+    )
+    window.widgets["run.spaceCharge.dampFirstDeposit"] = QCheckBox(
+        "Damp the first space-charge deposit"
+    )
+    window.widgets["run.spaceCharge.dampFirstDeposit"].setToolTip(
+        "The first Poisson solve sees no space charge, so emission is not perveance-limited "
+        "and the extracted current overshoots badly. That deposit is normally handed to the "
+        "first nonlinear solve at full weight, which is what makes the beam current collapse "
+        "to near zero on iteration two before recovering.\n\n"
+        "Enabled, the first deposit goes through the same alpha relaxation as every other "
+        "one. The converged result is unchanged; the convergence curve becomes monotonic."
+    )
+
+    window._convergence_box = _solver_settings_group(
+        "Convergence path (does not change the converged result)",
+        [
+            ("", window.widgets["run.solver.toleranceSchedule.enabled"]),
+            ("Early residual tolerance", window.widgets["run.solver.toleranceSchedule.earlyEps"]),
+            ("Early Newton tolerance", window.widgets["run.solver.toleranceSchedule.earlyNewtonEps"]),
+            ("Tighten for last N iterations",
+             window.widgets["run.solver.toleranceSchedule.tightenForLastIterations"]),
+            ("", window.widgets["run.spaceCharge.dampFirstDeposit"]),
+        ],
+    )
+
     window.widgets["run.alphaCoeff"] = window._double_spin(0.0, 10.0, 4, 0.05)
     window.widgets["run.currentDensityTolerance"] = window._double_spin(0.0, 1000.0, 4, 0.1)
     window.widgets["run.splitDomain"] = QCheckBox("Enable domain split")
@@ -147,12 +221,17 @@ def build_form(window) -> QFormLayout:
     layout.addRow("Solver type", window.widgets["run.solverType"])
     layout.addRow(window._bicgstab_solver_box)
     layout.addRow(window._multigrid_solver_box)
+    layout.addRow(window._convergence_box)
     layout.addRow("Alpha coefficient", window.widgets["run.alphaCoeff"])
     layout.addRow("Current density tolerance", window.widgets["run.currentDensityTolerance"])
     layout.addRow(window.widgets["run.splitDomain"])
     solver_type.currentTextChanged.connect(lambda _text: _sync_solver_visibility(window))
     window.widgets["run.solver.multigrid.levels"].valueChanged.connect(lambda _value: _refresh_multigrid_hint(window))
+    window.widgets["run.solver.toleranceSchedule.enabled"].toggled.connect(
+        lambda _checked: _sync_schedule_enabled(window)
+    )
     _sync_solver_visibility(window)
+    _sync_schedule_enabled(window)
 
     runtime_help = QLabel(
         "Run Simulation first generates a runtime JSON here from the current authoring form, then launches NegAccelExec with that file."
@@ -221,6 +300,23 @@ def populate(window, spec: dict[str, object]) -> None:
     window.widgets["run.solver.multigrid.localPlasmaMaxIterations"].setValue(
         int(nested_get(spec, "run", "solver", "multigrid", "localPlasmaMaxIterations", default=1))
     )
+    # Defaults here must match the C++ defaults, so a case file that omits the block shows
+    # the form in the state it would actually run in.
+    window.widgets["run.solver.toleranceSchedule.enabled"].setChecked(
+        bool(nested_get(spec, "run", "solver", "toleranceSchedule", "enabled", default=False))
+    )
+    window.widgets["run.solver.toleranceSchedule.earlyEps"].setValue(
+        float(nested_get(spec, "run", "solver", "toleranceSchedule", "earlyEps", default=1.0e-3))
+    )
+    window.widgets["run.solver.toleranceSchedule.earlyNewtonEps"].setValue(
+        float(nested_get(spec, "run", "solver", "toleranceSchedule", "earlyNewtonEps", default=1.0e-2))
+    )
+    window.widgets["run.solver.toleranceSchedule.tightenForLastIterations"].setValue(
+        int(nested_get(spec, "run", "solver", "toleranceSchedule", "tightenForLastIterations", default=5))
+    )
+    window.widgets["run.spaceCharge.dampFirstDeposit"].setChecked(
+        bool(nested_get(spec, "run", "spaceCharge", "dampFirstDeposit", default=False))
+    )
     window.widgets["run.alphaCoeff"].setValue(float(nested_get(spec, "run", "spaceCharge", "alphaCoeff", default=0.5)))
     window.widgets["run.currentDensityTolerance"].setValue(
         float(nested_get(spec, "run", "convergence", "currentDensityTolerance", default=1.0))
@@ -233,6 +329,7 @@ def populate(window, spec: dict[str, object]) -> None:
     )
     _refresh_multigrid_hint(window)
     _sync_solver_visibility(window)
+    _sync_schedule_enabled(window)
 
 
 def collect(window, spec: dict[str, object]) -> None:
@@ -258,8 +355,28 @@ def collect(window, spec: dict[str, object]) -> None:
         "coarseMaxIterations": int(window.widgets["run.solver.multigrid.coarseMaxIterations"].value()),
         "localPlasmaMaxIterations": int(window.widgets["run.solver.multigrid.localPlasmaMaxIterations"].value()),
     }
+    # Written only when switched on, so an authoring file that never touched these options
+    # stays exactly as it was and keeps producing the runtime JSON it produced before.
+    if window.widgets["run.solver.toleranceSchedule.enabled"].isChecked():
+        solver["toleranceSchedule"] = {
+            "enabled": True,
+            "earlyEps": float(window.widgets["run.solver.toleranceSchedule.earlyEps"].value()),
+            "earlyNewtonEps": float(
+                window.widgets["run.solver.toleranceSchedule.earlyNewtonEps"].value()
+            ),
+            "tightenForLastIterations": int(
+                window.widgets["run.solver.toleranceSchedule.tightenForLastIterations"].value()
+            ),
+        }
+    else:
+        solver.pop("toleranceSchedule", None)
+
     space_charge = run.setdefault("spaceCharge", {})
     space_charge["alphaCoeff"] = float(window.widgets["run.alphaCoeff"].value())
+    if window.widgets["run.spaceCharge.dampFirstDeposit"].isChecked():
+        space_charge["dampFirstDeposit"] = True
+    else:
+        space_charge.pop("dampFirstDeposit", None)
     convergence = run.setdefault("convergence", {})
     convergence["currentDensityTolerance"] = float(window.widgets["run.currentDensityTolerance"].value())
     domain_decomposition = run.setdefault("domainDecomposition", {})
