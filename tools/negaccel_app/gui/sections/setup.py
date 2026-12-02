@@ -156,7 +156,6 @@ def build_form(window) -> QFormLayout:
     # entirely, so an untouched case materializes exactly as it did before this existed.
     window.widgets["run.threadCount"] = QSpinBox()
     window.widgets["run.threadCount"].setRange(0, 128)
-    window.widgets["run.threadCount"].setSpecialValueText("unset (1 thread)")
     window.widgets["run.threadCount"].setToolTip(
         "Threads used for field solving and trajectory tracing. Match it to the cores the "
         "job actually reserves (--cpus-per-task in the server command); asking Slurm for "
@@ -287,14 +286,13 @@ def build_form(window) -> QFormLayout:
             ("Level feasibility", window._multigrid_level_hint),
         ],
     )
+    # The spin box has to be the field widget of its own row, not nested in a wrapper:
+    # _decorate_new_numeric_rows only wraps rows whose field IS a spin box, so nesting it
+    # would skip the parameterized editor every other numeric field on this tab gets.
+    # The hint therefore goes on its own row, as the multigrid level hint does.
     layout.addRow("Iterations", window.widgets["run.iterations"])
-    thread_count_wrapper = QWidget()
-    thread_count_layout = QVBoxLayout(thread_count_wrapper)
-    thread_count_layout.setContentsMargins(0, 0, 0, 0)
-    thread_count_layout.setSpacing(4)
-    thread_count_layout.addWidget(window.widgets["run.threadCount"])
-    thread_count_layout.addWidget(window._thread_count_hint)
-    layout.addRow("Thread count", thread_count_wrapper)
+    layout.addRow("Thread count", window.widgets["run.threadCount"])
+    layout.addRow("", window._thread_count_hint)
     layout.addRow("Solver type", window.widgets["run.solverType"])
     layout.addRow(window._bicgstab_solver_box)
     layout.addRow(window._multigrid_solver_box)
