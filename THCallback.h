@@ -18,7 +18,14 @@ using namespace std;
 
 // Add safety constants
 #define MAX_GENERATION_DEPTH 5
-#define MAX_PARTICLE_COUNT 10000000
+// Total population ceiling, primaries included: once it is reached the callbacks stop
+// creating secondaries, so a run that hits it is silently missing stripping and surface
+// products. Must stay equal to the copy in THCallback_surf_EAMCC.h, because
+// ManageSimulation_New.cpp includes both headers and neither guards the macro: a mismatch
+// gives the gas and surface callbacks different ceilings without any warning.
+// For scale, the 5x1 MITICA case (5 beamlets, 500k primaries each) generated 3.6M
+// particles in total, so 20M is roughly 5x headroom.
+#define MAX_PARTICLE_COUNT 20000000
 #define MAX_SECONDARY_PARTICLES_PER_PASS 1000000
 #define MIN_VELOCITY_THRESHOLD 1e3
 #define MAX_VELOCITY_SCALE SPEED_C
