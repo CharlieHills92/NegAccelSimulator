@@ -93,10 +93,80 @@ def _sync_schedule_enabled(window) -> None:
     window.schedule_preview_refresh()
 
 
+def _reserved_cpus(server_command: str) -> int | None:
+    """Cores the server command reserves, or None when it does not say.
+
+    Only the Slurm spellings that actually appear in these launchers are recognised:
+    anything else is reported as unknown rather than guessed at, because a wrong number
+    here would produce a confident and misleading warning.
+    """
+    tokens = server_command.split()
+    for index, token in enumerate(tokens):
+        value = None
+        for flag in ("--cpus-per-task", "-c"):
+            if token == flag and index + 1 < len(tokens):
+                value = tokens[index + 1]
+            elif token.startswith(flag + "="):
+                value = token.split("=", 1)[1]
+        if value is not None:
+            try:
+                return int(value)
+            except ValueError:
+                return None
+    return None
+
+
+def _sync_thread_count_hint(window) -> None:
+    """Say what the thread setting will do, and flag it against the cores reserved."""
+    threads = int(window.widgets["run.threadCount"].value())
+    reserved = _reserved_cpus(window.widgets["execution.serverCommand"].text().strip())
+
+    if threads <= 0:
+        message = (
+            "Not written to the case. The runtime then uses a single thread, so a job that "
+            "reserves several cores leaves all but one idle."
+        )
+        if reserved is not None and reserved > 1:
+            message += " The server command reserves {} cores.".format(reserved)
+    elif reserved is None:
+        message = "{} threads. The server command does not say how many cores it reserves.".format(threads)
+    elif threads > reserved:
+        message = (
+            "{} threads but the server command reserves only {} cores: the threads will "
+            "contend for them and the run gets slower, not faster.".format(threads, reserved)
+        )
+    elif threads < reserved:
+        message = (
+            "{} threads against {} cores reserved: {} would sit idle.".format(
+                threads, reserved, reserved - threads
+            )
+        )
+    else:
+        message = "{} threads, matching the cores the server command reserves.".format(threads)
+    window._thread_count_hint.setText(message)
+
+
 def build_form(window) -> QFormLayout:
     layout = QFormLayout()
     window.widgets["run.iterations"] = QSpinBox()
     window.widgets["run.iterations"].setRange(1, 10000)
+    # Trajectory tracing is the bulk of the run time and threads well, but the runtime
+    # defaults to a single thread, so a case that does not set this leaves every core but
+    # one idle however many Slurm was asked for. 0 keeps the key out of the authoring JSON
+    # entirely, so an untouched case materializes exactly as it did before this existed.
+    window.widgets["run.threadCount"] = QSpinBox()
+    window.widgets["run.threadCount"].setRange(0, 128)
+    window.widgets["run.threadCount"].setSpecialValueText("unset (1 thread)")
+    window.widgets["run.threadCount"].setToolTip(
+        "Threads used for field solving and trajectory tracing. Match it to the cores the "
+        "job actually reserves (--cpus-per-task in the server command); asking Slurm for "
+        "cores without setting this leaves them idle, and setting it higher than the "
+        "reservation oversubscribes them. Leave at 0 to omit the setting, which the "
+        "runtime treats as one thread."
+    )
+    window._thread_count_hint = QLabel()
+    window._thread_count_hint.setWordWrap(True)
+    window._thread_count_hint.setStyleSheet("color: #666; font-size: 11px;")
     solver_type = QComboBox()
     solver_type.setEditable(True)
     solver_type.addItems(["bicgstab", "multigrid"])
@@ -218,6 +288,13 @@ def build_form(window) -> QFormLayout:
         ],
     )
     layout.addRow("Iterations", window.widgets["run.iterations"])
+    thread_count_wrapper = QWidget()
+    thread_count_layout = QVBoxLayout(thread_count_wrapper)
+    thread_count_layout.setContentsMargins(0, 0, 0, 0)
+    thread_count_layout.setSpacing(4)
+    thread_count_layout.addWidget(window.widgets["run.threadCount"])
+    thread_count_layout.addWidget(window._thread_count_hint)
+    layout.addRow("Thread count", thread_count_wrapper)
     layout.addRow("Solver type", window.widgets["run.solverType"])
     layout.addRow(window._bicgstab_solver_box)
     layout.addRow(window._multigrid_solver_box)
@@ -230,8 +307,17 @@ def build_form(window) -> QFormLayout:
     window.widgets["run.solver.toleranceSchedule.enabled"].toggled.connect(
         lambda _checked: _sync_schedule_enabled(window)
     )
+    window.widgets["run.threadCount"].valueChanged.connect(
+        lambda _value: _sync_thread_count_hint(window)
+    )
+    # The hint compares the thread count against the cores the launcher reserves, so it
+    # has to refresh when either side changes.
+    window.widgets["execution.serverCommand"].textChanged.connect(
+        lambda _text: _sync_thread_count_hint(window)
+    )
     _sync_solver_visibility(window)
     _sync_schedule_enabled(window)
+    _sync_thread_count_hint(window)
 
     runtime_help = QLabel(
         "Run Simulation first generates a runtime JSON here from the current authoring form, then launches NegAccelExec with that file."
@@ -257,6 +343,7 @@ def build_form(window) -> QFormLayout:
 
 def populate(window, spec: dict[str, object]) -> None:
     window.widgets["run.iterations"].setValue(int(nested_get(spec, "run", "iterations", default=4)))
+    window.widgets["run.threadCount"].setValue(int(nested_get(spec, "run", "threadCount", default=0) or 0))
     set_combo_value(window.widgets["run.solverType"], str(nested_get(spec, "run", "solver", "type", default="bicgstab")))
     window.widgets["run.solver.bicgstab.eps"].setValue(
         float(nested_get(spec, "run", "solver", "bicgstab", "eps", default=1.0e-4))
@@ -335,6 +422,13 @@ def populate(window, spec: dict[str, object]) -> None:
 def collect(window, spec: dict[str, object]) -> None:
     run = spec.setdefault("run", {})
     run["iterations"] = int(window.widgets["run.iterations"].value())
+    # Written only when set, and removed when cleared back to 0, so a case that never asks
+    # for threads keeps the authoring JSON it had before this control existed.
+    thread_count = int(window.widgets["run.threadCount"].value())
+    if thread_count > 0:
+        run["threadCount"] = thread_count
+    else:
+        run.pop("threadCount", None)
     solver = run.setdefault("solver", {})
     solver["type"] = window.widgets["run.solverType"].currentText().strip() or "bicgstab"
     solver["bicgstab"] = {
