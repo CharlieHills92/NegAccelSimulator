@@ -643,9 +643,24 @@ private:
         // A is the projectile mass in u: D and H2 at E0/2, D2 and He at E0/4
         // (ion_surf_coll.f:132-134, :176-178, :220-222).
         //
-        // Taking A straight from the particle mass reproduces every species the Fortran
-        // enumerates (H->1, D->2, H2->2, D2->4, He->4) and extends consistently to H3+
-        // (->3), so no species windows are needed for this part.
+        // Taking A straight from the particle mass gives H->1, D->2, H2->2, D2->4,
+        // He->4 and extends consistently to H3+ (->3), so no species windows are
+        // needed for this part.
+        //
+        // DELIBERATE DEVIATION FROM THE FORTRAN, do not "restore fidelity" here.
+        // The Fortran's three guards are sequential, not mutually exclusive:
+        //
+        //     if(ptype.ge.5)  E0=E0/2.d0   ! catches 5,6,7,8,9,10
+        //     if(ptype.eq.9)  E0=E0/4.d0   ! fires again on top of the above
+        //     if(ptype.eq.10) E0=E0/4.d0   ! fires again on top of the above
+        //
+        // so D2 (ptype 9) and He (ptype 10) are divided twice and end up at E0/8,
+        // even though the comment directly above them in the Fortran says
+        // "Ek_H == Ek_D2/4". That is a bug in EAMCC, not an intended model: A=4 is
+        // what the velocity-equivalence rule and the surrounding comments call for.
+        // Using the mass gives E0/4 and is the physically correct reading. The
+        // difference matters most at low impact energy (~45% in eta_ion at 10 keV,
+        // under 10% above 350 keV) and only for molecular projectiles.
         double mass_ratio = particle->m() / MASS_U;
         if (mass_ratio < 1.0) mass_ratio = 1.0;  // never extrapolate below atomic hydrogen
 
@@ -663,11 +678,24 @@ private:
 
         // Enhanced electron yield for molecular projectiles (Redbook Vol 1, C-10).
         // The Fortran applies this to H2, D2 and He but not to atomic H or D
-        // (ion_surf_coll.f:47-49). D and H2 share A=2, so the mass alone cannot
-        // separate them -- the species kind is genuinely required here.
+        // (ion_surf_coll.f:47-49, ptypes 5/9/10; atomic D is ptypes 6/7/8 and is
+        // deliberately excluded there).
+        //
+        // THIS MUST STAY KEYED ON THE SPECIES, NOT ON THE MASS. Atomic D and
+        // molecular H2 are both A=2 u and cannot be told apart by mass, yet only
+        // H2 is boosted. Keying this test on the mass would hand the x2.197 factor
+        // to every atomic deuteron in a D run -- and D- is the large majority of
+        // the heavy flux onto the grids, so the surface-produced electron load
+        // would come out a flat 2.2x too high at every energy.
+        //
+        // The role-based particle_kind values make this family-agnostic:
+        // identify_particle_species() classifies against ION_MASS, so in a D run
+        // D- lands on PARTICLE_HM (no boost) and D2+ on PARTICLE_H2P (boost),
+        // exactly as the Fortran's ptype table does.
+        //
         // H3+ is included as a consistent extension; the Fortran has no H3 species.
         // Note He is not part of the particle_kind enum, so it arrives as
-        // PARTICLE_WRONG and does not pick up this factor.
+        // PARTICLE_WRONG and does not pick up this factor, unlike the Fortran.
         if (kind == PARTICLE_H2P || kind == PARTICLE_H20 || kind == PARTICLE_H3P) {
             etaSEC = etaSEC * 2.90 / 1.32;
         }

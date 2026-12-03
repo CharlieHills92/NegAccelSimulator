@@ -165,6 +165,49 @@ inline double child_particle_current(
     return sign*parent_current*static_cast<double>(product.count);
 }
 
+/*! \brief Factor to divide a projectile's energy by before reading a .cross table.
+ *
+ *  THE DIVISOR IS THE ISOTOPE FACTOR, NOT THE PROJECTILE MASS. This is the one thing
+ *  to get right here, and the two look identical for the atomic species, so the
+ *  reasoning is worth writing out.
+ *
+ *  Every .cross table in Cross-sections/ is indexed by the LAB ENERGY OF ITS OWN
+ *  PROJECTILE -- the H2+ tables are in H2+ energy, not in hydrogen-equivalent energy.
+ *  A deuterium run reuses those same hydrogen tables by reinterpreting each species as
+ *  its deuterated counterpart:
+ *
+ *      H -> D,  H+ -> D+,  H- -> D-,  H2 -> D2,  H2+ -> D2+,  H3+ -> D3+
+ *
+ *  Each substitution doubles the mass (1->2, 2->4, 3->6), so the D species always
+ *  weighs ION_MASS times the H species it stands in for. Velocity equivalence then
+ *  says a D-family projectile at lab energy E matches its H-family counterpart at
+ *  E/ION_MASS, and that single factor is correct for EVERY heavy projectile, atomic
+ *  and molecular alike. Passing ION_MASS -- not particle->m() -- is therefore right.
+ *
+ *  Contrast THCallback_surf_EAMCC's RN/RE/eta_ion, which divide by the absolute
+ *  projectile mass in u. That is not an inconsistency: those fits are tabulated for
+ *  ATOMIC HYDROGEN only, so every projectile has to be mapped back onto an H atom,
+ *  whereas here each species already has a table of its own. Different table
+ *  conventions, hence different divisors. Do not "harmonise" the two.
+ *
+ *  The one projectile that breaks the pattern is the ELECTRON. An electron is not a
+ *  hydrogen isotope: e- + H2 becomes e- + D2, the projectile is unchanged, and the
+ *  isotope factor is 1. The e_H2_dis / e_H2_disatt / e_H2_dision tables are indexed by
+ *  the electron's own energy in eV, so ION_MASS must not touch them.
+ *
+ *  That was invisible for hydrogen, where ION_MASS is 1 and the division is an exact
+ *  no-op, and would have surfaced only on the first deuterium run (ION_MASS = 2) as
+ *  every electron-impact reaction being read at half the electron's real energy. Their
+ *  thresholds sit at 11-22 eV, so it would not merely rescale a smooth curve: it moves
+ *  reactions across their own threshold and switches them on or off.
+ *
+ *  The per-process scaleEnergyByIonMass flag remains the escape hatch for any future
+ *  table that is supplied already in hydrogen-equivalent energy.
+ */
+inline double cross_section_energy_scale_u(particle_kind projectile_kind, double ion_mass_u) {
+    return projectile_kind == PARTICLE_E ? 1.0 : ion_mass_u;
+}
+
 } // namespace thcallback_detail
 
 class THCallback_test : public TrajectoryHandlerCallback {
@@ -222,7 +265,9 @@ private:
                 continue;
             }
 
-            double sigma = evaluate_cross_section_process( process.process_id, energy, _mass );
+            double sigma = evaluate_cross_section_process(
+                process.process_id, energy,
+                thcallback_detail::cross_section_energy_scale_u( projectile_kind, _mass ) );
             if( std::isfinite(sigma) && sigma > 0.0 ) {
                 sigma_total += sigma;
             }
@@ -524,7 +569,9 @@ private:
                 continue;
             }
 
-            double sigma = evaluate_cross_section_process( process.process_id, energy, _mass );
+            double sigma = evaluate_cross_section_process(
+                process.process_id, energy,
+                thcallback_detail::cross_section_energy_scale_u( projectile_kind, _mass ) );
             if( !std::isfinite(sigma) || sigma <= 0.0 ) {
                 continue;
             }

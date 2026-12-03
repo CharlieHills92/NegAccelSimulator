@@ -51,19 +51,30 @@ double evaluate_configured_cross_section( const string& reaction_id,
 
 	const ConfiguredCrossSectionProcess& process = it->second;
 
-	// Velocity-equivalence scaling. The .cross tables are tabulated against the LAB ENERGY
-	// OF A HYDROGEN projectile. A projectile of mass A (in u) at energy E has the velocity
-	// of a hydrogen projectile at E_H = E*(m_H/m_A) = E/A, so the table must be read at
-	// E/M_IONS. Fubiani et al. 2008 states the same convention: "we use the same cross
-	// sections as for the case of hydrogen for identical particle velocities (v_H = v_D)",
-	// with Fig. 4 noting E_0^(D) = 2 E_0^(H).
+	// Velocity-equivalence scaling. Each .cross table is tabulated against the LAB ENERGY
+	// OF ITS OWN PROJECTILE, for the hydrogen isotope. A deuterium run reuses the same
+	// tables with every species read as its deuterated counterpart (H->D, H2+->D2+,
+	// H3+->D3+, ...). Each substitution multiplies the projectile mass by exactly
+	// M_IONS, so the matching hydrogen energy is E/M_IONS for every heavy projectile --
+	// atomic and molecular alike. Fubiani et al. 2008 states the same convention: "we use
+	// the same cross sections as for the case of hydrogen for identical particle
+	// velocities (v_H = v_D)", with Fig. 4 noting E_0^(D) = 2 E_0^(H).
+	//
+	// M_IONS is therefore the ISOTOPE FACTOR, not the projectile's mass, and the caller
+	// is responsible for passing the right one: see cross_section_energy_scale_u() in
+	// THCallback.h, which supplies 1.0 for electrons, the one projectile that is not a
+	// hydrogen isotope and whose tables are indexed by its own energy.
+	//
+	// Do NOT align this with THCallback_surf_EAMCC's RN/RE/eta_ion, which divide by the
+	// absolute projectile mass in u. Those fits exist only for ATOMIC HYDROGEN, so every
+	// projectile must be mapped back onto an H atom; here each species already has its
+	// own table. Different table conventions, hence legitimately different divisors.
 	//
 	// This previously MULTIPLIED, evaluating a 1 MeV deuteron's cross section at 2 MeV
 	// instead of 500 keV -- a factor of 4 in the argument, on the falling side of sigma(E).
 	// Benchmarked against the paper's MAMuG case: multiplying gives 14.7% stripping loss
 	// against their quoted 29.0%, dividing gives 27.6%. It is a no-op for hydrogen
-	// (M_IONS = 1), which is why it stayed latent. Note THCallback_surf_EAMCC's RN/RE/
-	// eta_ion already divide (E0 = E0/mass_ratio); the two halves of the code disagreed.
+	// (M_IONS = 1), which is why it stayed latent.
 	double evaluation_energy = process.scale_energy_by_ion_mass ? energy/M_IONS : energy;
 	if( evaluation_energy <= 0.0 || !std::isfinite(evaluation_energy) ) {
 		return 0.0;
