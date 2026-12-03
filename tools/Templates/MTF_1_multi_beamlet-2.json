@@ -5,7 +5,7 @@
   "domain": {
     "xSizeMeters": 0.1,
     "ySizeMeters": 0.1,
-    "zSizeMeters": 0.565,
+    "zSizeMeters": 0.5655,
     "zStartMeters": 0.0
   },
   "solids": [
