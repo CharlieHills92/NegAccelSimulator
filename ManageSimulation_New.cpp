@@ -23,24 +23,42 @@
 #include "CallbackThreading.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 using namespace std;
 
+// Selects the upstream volume *outside* the beamlet, which set_forced_potential_volume
+// then pins to a fixed potential. The nsimp plasma model adds a uniform positive
+// compensating charge rho_h at every vacuum node; inside the beamlet the traced negative
+// space charge cancels it, outside it nothing does, so the gap between the z-min plane and
+// the PG floats to a few volts (~5 V at r >= 10 mm in Single_beamlet-1). The half-width was
+// hardcoded at 10 mm; it is a parameter now so the box can be matched to the aperture
+// pitch of a multi-beamlet lattice.
 class ForcedPot : public CallbackFunctorB_V {
     public:
-        explicit ForcedPot( double zmax )
-            : _zmax( zmax ) {}
+        ForcedPot( double zmax, double half_width )
+            : _zmax( zmax ), _half_width( half_width ) {}
         ~ForcedPot() {}
 
         virtual bool operator()( const Vec3D &x ) const {
-            // return( x[2] < 0.2e-3 && x[0]*x[0]+x[1]*x[1] > 7e-3*7e-3 );
-            return( x[2] < _zmax && (abs(x[0])>0.01 || abs(x[1])>0.01) );
-            // return( x[2] < 7e-3 );
+            if( x[2] >= _zmax )
+                return( false );
+            // A half-width of zero or less pins the WHOLE upstream slab, not just the
+            // volume outside the beamlet. A constant potential has zero gradient, so with
+            // bfield suppression also active the drift region becomes force-free and the
+            // particles cross it in straight lines - which is what should happen inside a
+            // quasi-neutral plasma, where the ions are not yet a beam. The meniscus forms
+            // further downstream (z ~ 6 mm in Single_beamlet-1), so it is left untouched
+            // as long as _zmax stops at the PG.
+            if( _half_width <= 0.0 )
+                return( true );
+            return( fabs(x[0]) > _half_width || fabs(x[1]) > _half_width );
         }
 
     private:
         double _zmax;
+        double _half_width;
 };
 
 ManageSimulation::ManageSimulation(const std::string& scan_name, const std::string& foldername) {
@@ -236,7 +254,8 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
     
     const double initial_plasma_max_z = parameters->getInitialPlasmaMaxZ();
     InitialPlasma initp( AXIS_Z, initial_plasma_max_z );
-    ForcedPot force( initial_plasma_max_z );
+    ForcedPot force( parameters->getForcedPotentialMaxZ(),
+                     parameters->getForcedPotentialHalfWidth() );
 
     if (solver_type == 0) {
         logfile << "Using BiCGSTAB solver... " << flush;
@@ -286,7 +305,18 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
         // mg_solver->set_forced_potential_volume( 0.0, &force );
         solver = mg_solver;
     }
-    
+
+    // Opt-in, off by default. set_forced_potential_volume survives the reset_problem() that
+    // set_nsimp_plasma does later, so installing it once here covers every iteration. Both
+    // solver types inherit it from EpotSolver, hence the single call on the base pointer.
+    if (parameters->getForcedPotentialEnabled()) {
+        ibsimu.message(1) << " Forcing upstream volume outside the beamlet to "
+                          << parameters->getForcedPotentialVolts() << " V: z < "
+                          << parameters->getForcedPotentialMaxZ() << " m and |x| or |y| > "
+                          << parameters->getForcedPotentialHalfWidth() << " m.\n";
+        solver->set_forced_potential_volume(parameters->getForcedPotentialVolts(), &force);
+    }
+
     if (debug) logfile << "Done!" << endl << flush;
 
     // solver->set_gnewton( true ); // enabled by default in BiCGSTAB, not present for MG solver
@@ -358,6 +388,14 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             // Recreate particle database if needed
             particleManager->defineParticleDatabase(*geometry, *parameters);
             pdb = particleManager->getParticles();
+
+            // The suppression functor lives on the database, and this is a brand-new one:
+            // the copy configured before the loop was deleted by setParticles(). Without
+            // re-attaching it here, every database that is actually traced runs with a NULL
+            // functor, so the magnetic field is applied at full strength inside the plasma
+            // where it must be switched off. Not even iteration 1 escaped it, because the
+            // database it traces is created at the top of this loop.
+            pdb->set_bfield_suppression( &psup );
         }
 
         // Iteration at which the nonlinear plasma model replaces the crude initial-plasma

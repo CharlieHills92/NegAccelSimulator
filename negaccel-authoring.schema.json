@@ -195,9 +195,11 @@
               "sourceModel": {
                 "type": "string",
                 "enum": [
-                  "uniform"
+                  "uniform",
+                  "cylindrical"
                 ],
-                "default": "uniform"
+                "default": "uniform",
+                "description": "Emission footprint. 'uniform' is a rectangle described by widthMeters/heightMeters; 'cylindrical' is a disc described by radiusMeters. Exactly one of the two sets of keys may be present. A disc matches a round aperture, so no particle is emitted into the grid body around the bore mouth."
               },
               "particleCount": {
                 "type": "integer",
@@ -255,6 +257,11 @@
                   },
                   "heightMeters": {
                     "$ref": "#/$defs/positiveNumber"
+                  },
+                  "radiusMeters": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Radius of the emission disc, for sourceModel 'cylindrical'. Mutually exclusive with widthMeters/heightMeters."
                   }
                 }
               }
@@ -289,6 +296,27 @@
             },
             "meniscusVoltageVolts": {
               "type": "number"
+            },
+            "forcedPotentialVolume": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Pin an upstream slab to a fixed potential instead of solving it there. The nsimp model adds a uniform positive compensating charge at every vacuum node; the traced beam cancels it inside the beamlet but nothing cancels it outside, so the gap between the z-min plane and the plasma grid floats to a few volts and pushes drifting ions sideways.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "potentialV": {
+                  "type": "number"
+                },
+                "maxZMeters": {
+                  "type": "number",
+                  "description": "Upstream extent of the forced volume. Omit or set <= 0 to reuse initialPlasmaMaxZMeters. Keep it at or below the plasma grid so the meniscus is left untouched."
+                },
+                "halfWidthMeters": {
+                  "$ref": "#/$defs/nonNegativeNumber",
+                  "description": "Nodes with |x| or |y| greater than this are forced; it should cover the beamlet (or the whole aperture lattice). Set to 0 to force the entire upstream slab, which combined with bfield suppression makes the drift region force-free so particles cross it in straight lines."
+                }
+              }
             }
           },
           "anyOf": [

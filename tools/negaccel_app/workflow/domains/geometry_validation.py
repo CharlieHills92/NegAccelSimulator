@@ -222,12 +222,22 @@ def validate_uniform_sources_within_domain(geometry: dict[str, Any], particle_so
             continue
         if not isinstance(reference_direction, list) or len(reference_direction) != 3:
             continue
-        height = uniform.get("heightMeters")
-        width = uniform.get("widthMeters")
-        if isinstance(height, bool) or not isinstance(height, (int, float)):
-            continue
-        if isinstance(width, bool) or not isinstance(width, (int, float)):
-            continue
+        # A cylindrical source has a radius instead of a rectangle. Its extent is bounded by
+        # the circumscribing square of the disc, which is the smallest axis-aligned box that
+        # certainly contains it, so the same corner arithmetic below applies with
+        # width = height = 2r. Bounding rather than describing the disc exactly is deliberate:
+        # this check exists to catch a source hanging outside the domain, and a bound that
+        # errs outward can only ever be conservative.
+        radius = uniform.get("radiusMeters")
+        if not isinstance(radius, bool) and isinstance(radius, (int, float)):
+            width = height = 2.0 * float(radius)
+        else:
+            height = uniform.get("heightMeters")
+            width = uniform.get("widthMeters")
+            if isinstance(height, bool) or not isinstance(height, (int, float)):
+                continue
+            if isinstance(width, bool) or not isinstance(width, (int, float)):
+                continue
 
         center_vector = [
             _require_number(center[0], f"particles.sources[{index}].uniform.centerMeters[0]"),

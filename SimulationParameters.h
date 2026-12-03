@@ -3,6 +3,8 @@
 
 #include <sys/types.h>
 
+#include <cmath>   // M_PI, for ParticleSourceDefinition::emissionAreaM2()
+
 #include <map>
 #include <string>
 #include <vector>
@@ -94,8 +96,14 @@ public:
         std::vector<double> centerMeters;
         std::vector<double> mainDirection;
         std::vector<double> inPlaneReferenceDirection;
+        // Emission footprint. widthMeters/heightMeters describe the "uniform" rectangle;
+        // radiusMeters describes the "cylindrical" disc. Exactly one pair is meaningful for
+        // a given sourceModel, which is why every consumer should ask emissionAreaM2()
+        // rather than reaching for the dimensions directly -- the beam current, and with it
+        // the halo current, is J times that area whichever shape is in use.
         double widthMeters;
         double heightMeters;
+        double radiusMeters;
         // Which beamlet of a patterned extraction this source feeds. Written by the
         // multi-beamlet expansion in the Python workflow; 1 / 0 / 0 for a case that was
         // never expanded, so a single-beamlet run reports beamlet 1 rather than "unknown".
@@ -116,9 +124,25 @@ public:
               inPlaneReferenceDirection(3, 0.0),
               widthMeters(0.0),
               heightMeters(0.0),
+              radiusMeters(0.0),
               beamletIndex(1),
               beamletColumn(0),
               beamletRow(0) {}
+
+        /*! \brief True when this source emits from a disc rather than a rectangle. */
+        bool isCylindrical() const { return sourceModel == "cylindrical"; }
+
+        /*! \brief Area of the emission surface in m^2.
+         *
+         *  The single place that knows how a source model maps to an area. Total emitted
+         *  current is currentDensityAm2 times this, which is what the beam-halo fraction is
+         *  taken of; deriving it from widthMeters*heightMeters regardless of model would
+         *  silently give a disc source the current of a rectangle that does not exist.
+         */
+        double emissionAreaM2() const {
+            return isCylindrical() ? M_PI * radiusMeters * radiusMeters
+                                   : widthMeters * heightMeters;
+        }
     };
 
     struct MagneticFieldDefinition {
@@ -243,6 +267,11 @@ private:
 
     uint DAMP_FIRST_DEPOSIT;
     uint PLASMA_MODEL_FROM_FIRST_ITERATION;
+
+    uint FORCED_POT_ENABLED;
+    double FORCED_POT_VOLTS;
+    double FORCED_POT_MAX_Z;
+    double FORCED_POT_HALF_WIDTH;
 
     double EXT_GAP;
 
@@ -463,6 +492,24 @@ public:
     bool getPlasmaModelFromFirstIteration() const {
         return PLASMA_MODEL_FROM_FIRST_ITERATION != 0U;
     }
+
+    /*! \brief Pin the upstream volume outside the beamlet to a fixed potential.
+     *
+     *  The nsimp plasma model adds a uniform positive compensating charge rho_h to every
+     *  vacuum node. Inside the beamlet the traced negative space charge cancels it, but
+     *  outside the beamlet nothing does, so the potential between the z-min plane and the
+     *  PG floats up to a few volts (measured: ~5 V at r >= 10 mm in Single_beamlet-1).
+     *  Enabling this installs IBSimu's set_forced_potential_volume over the region
+     *  z < maxZ and (|x| > halfWidth or |y| > halfWidth), which is what that API is for:
+     *  "stabilize plasma close non-physical boundaries". Off by default.
+     */
+    bool getForcedPotentialEnabled() const { return FORCED_POT_ENABLED != 0U; }
+    double getForcedPotentialVolts() const { return FORCED_POT_VOLTS; }
+    /*! \brief Upstream extent of the forced volume; <= 0 means "use initialPlasmaMaxZMeters". */
+    double getForcedPotentialMaxZ() const {
+        return FORCED_POT_MAX_Z > 0.0 ? FORCED_POT_MAX_Z : INITIAL_PLASMA_MAX_Z;
+    }
+    double getForcedPotentialHalfWidth() const { return FORCED_POT_HALF_WIDTH; }
 
     double getExtGap() const { return EXT_GAP; }
     double getEGExtJ() const { return EGEXTJ; }

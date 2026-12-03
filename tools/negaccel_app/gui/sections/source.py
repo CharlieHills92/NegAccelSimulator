@@ -316,7 +316,17 @@ class _ParticleSourceDetailWidget(QWidget):
         self._id_edit = QLineEdit()
         self._name_edit = QLineEdit()
         self._source_model_combo = QComboBox()
-        self._source_model_combo.addItems(["uniform"])
+        self._source_model_combo.addItems(["uniform", "cylindrical"])
+        self._source_model_combo.setToolTip(
+            "uniform: emit from a rectangle (widthMeters x heightMeters).\n"
+            "cylindrical: emit from a disc of radiusMeters.\n\n"
+            "The apertures are round. A rectangle large enough to cover the bore puts its "
+            "corners inside the grid body around the mouth, so those particles are launched "
+            "into metal and absorbed within a few steps. A disc matched to the chamfer mouth "
+            "emits nothing into solid. Both models sample the same distributions and give the "
+            "same plasma reference density, but the emitted current is J x area, so switching "
+            "changes the total current and must be re-benchmarked."
+        )
         meta_layout.addRow("Id", self._id_edit)
         meta_layout.addRow("Name", self._name_edit)
         meta_layout.addRow("Source model", self._source_model_combo)
@@ -341,6 +351,7 @@ class _ParticleSourceDetailWidget(QWidget):
         self._ref_y = self._window._double_spin(-1.0, 1.0, 6, 0.1)
         self._ref_z = self._window._double_spin(-1.0, 1.0, 6, 0.1)
         self._width_spin = self._window._double_spin(0.0, 1.0e3, 6, 0.001)
+        self._radius_spin = self._window._double_spin(0.0, 1.0e3, 6, 0.001)
         self._height_spin = self._window._double_spin(0.0, 1.0e3, 6, 0.001)
 
         root.addWidget(
@@ -478,6 +489,16 @@ class _ParticleSourceDetailWidget(QWidget):
                         lambda: self._source_parameter_path("uniform.heightMeters"),
                     ),
                 ),
+                (
+                    "Radius [m]",
+                    self._radius_spin,
+                    1,
+                    self._make_parameter_checkbox(
+                        "Radius [m]",
+                        self._radius_spin,
+                        lambda: self._source_parameter_path("uniform.radiusMeters"),
+                    ),
+                ),
             )
         )
         root.addStretch(1)
@@ -502,10 +523,15 @@ class _ParticleSourceDetailWidget(QWidget):
             self._ref_z,
             self._width_spin,
             self._height_spin,
+            self._radius_spin,
         ]
 
         for widget in self._editable_widgets:
             _connect_widget_change(widget, self._fire)
+        self._source_model_combo.currentTextChanged.connect(
+            lambda _text: self._sync_footprint_fields()
+        )
+        self._sync_footprint_fields()
         self._particle_type_combo.currentIndexChanged.connect(self._on_particle_type_changed)
 
     def _source_parameter_path(self, suffix: str) -> str:
@@ -606,6 +632,18 @@ class _ParticleSourceDetailWidget(QWidget):
         if self._cb:
             self._cb()
 
+    def _sync_footprint_fields(self) -> None:
+        """Enable only the footprint fields the selected source model actually emits from.
+
+        Values in the disabled fields are kept, so switching model to compare and switching
+        back does not lose what was typed, but it is visible which pair is live -- and
+        get_source() writes only the live pair, so the runtime JSON never carries both.
+        """
+        cylindrical = self._source_model_combo.currentText().strip() == "cylindrical"
+        self._width_spin.setEnabled(not cylindrical)
+        self._height_spin.setEnabled(not cylindrical)
+        self._radius_spin.setEnabled(cylindrical)
+
     def set_source(self, source: dict[str, object]) -> None:
         _set_signal_blocked(self._editable_widgets + [self._particle_type_combo], True)
         self._id_edit.setText(str(source.get("id") or "source-1"))
@@ -625,6 +663,10 @@ class _ParticleSourceDetailWidget(QWidget):
         _set_spin_triplet([self._ref_x, self._ref_y, self._ref_z], reference, [1.0, 0.0, 0.0])
         self._width_spin.setValue(float(uniform.get("widthMeters") or 0.02))
         self._height_spin.setValue(float(uniform.get("heightMeters") or 0.02))
+        # A case saved as cylindrical has no rectangle and vice versa, so each field falls
+        # back to its default rather than to the other shape's number.
+        self._radius_spin.setValue(float(uniform.get("radiusMeters") or 0.01))
+        self._sync_footprint_fields()
 
         particle_type_id = str(source.get("particleTypeId") or "").strip()
         if particle_type_id not in self._particle_type_lookup:
@@ -666,8 +708,14 @@ class _ParticleSourceDetailWidget(QWidget):
                     float(self._ref_y.value()),
                     float(self._ref_z.value()),
                 ],
-                "widthMeters": float(self._width_spin.value()),
-                "heightMeters": float(self._height_spin.value()),
+                **(
+                    {"radiusMeters": float(self._radius_spin.value())}
+                    if (self._source_model_combo.currentText().strip() == "cylindrical")
+                    else {
+                        "widthMeters": float(self._width_spin.value()),
+                        "heightMeters": float(self._height_spin.value()),
+                    }
+                ),
             },
         }
 
@@ -916,7 +964,58 @@ class _ParticlesWorkspaceWidget(QWidget):
         )
         plasma_layout.addWidget(self._nsimp_fields)
         plasma_layout.addWidget(self._shield_fields)
+
+        # --- Forced potential volume ----------------------------------------------
+        # The plasma model adds a uniform positive compensating charge at every vacuum
+        # node. The traced beam cancels it inside the beamlet, but nothing cancels it
+        # outside, so the slab between the z-min plane and the plasma grid floats a few
+        # volts above the boundaries that bracket it and pushes drifting ions sideways.
+        # Pinning the slab removes the gradient; pinning all of it (half-width 0) makes
+        # the drift region force-free, which is what a quasi-neutral plasma should be.
+        # Off unless asked for, so an existing case is unaffected.
+        self._forced_pot_enabled = QCheckBox("Force upstream drift volume to a fixed potential")
+        self._forced_pot_enabled.setToolTip(
+            "Pins the mesh nodes upstream of 'Max z' to a fixed potential instead of "
+            "solving Poisson there. Leave unchecked and the volume is solved exactly as "
+            "before."
+        )
+        plasma_layout.addWidget(self._forced_pot_enabled)
+
+        self._forced_pot_volts = self._window._double_spin(-1.0e6, 1.0e6, 4, 1.0)
+        self._forced_pot_volts.setToolTip(
+            "Potential the volume is held at. Use 0 V to match the z-min boundary and the "
+            "plasma grid, which is what makes the region gradient-free."
+        )
+        self._forced_pot_max_z = self._window._double_spin(0.0, 10.0, 6, 0.001)
+        self._forced_pot_max_z.setToolTip(
+            "Upstream extent of the forced volume. Keep it at or below the plasma-grid "
+            "face so the meniscus, which forms further downstream, is left untouched. "
+            "Set 0 to reuse 'Initial plasma max z'."
+        )
+        self._forced_pot_half_width = self._window._double_spin(0.0, 10.0, 6, 0.001)
+        self._forced_pot_half_width.setToolTip(
+            "Nodes with |x| or |y| greater than this are forced, so the beamlet itself is "
+            "left solved. Match it to the aperture lattice for a multi-beamlet case. "
+            "Set 0 to force the whole slab instead: combined with bfield suppression the "
+            "drift region becomes force-free and particles cross it in straight lines."
+        )
+        self._forced_pot_fields = _build_form_panel(
+            ("Forced potential [V]", self._forced_pot_volts, None),
+            ("Max z [m]", self._forced_pot_max_z, None),
+            ("Half-width [m]", self._forced_pot_half_width, None),
+        )
+        plasma_layout.addWidget(self._forced_pot_fields)
+
+        self._forced_pot_note = QLabel()
+        self._forced_pot_note.setWordWrap(True)
+        self._forced_pot_note.setStyleSheet("color: #666; font-size: 11px;")
+        plasma_layout.addWidget(self._forced_pot_note)
         plasma_layout.addStretch(1)
+
+        _connect_widget_change(self._forced_pot_enabled, self._on_forced_pot_toggled)
+        _connect_widget_change(self._forced_pot_half_width, self._on_forced_pot_toggled)
+        _connect_widget_change(self._forced_pot_volts, self._notify_change)
+        _connect_widget_change(self._forced_pot_max_z, self._notify_change)
 
         # --- Beam halo -------------------------------------------------------------
         # Pimazzoni et al., Fus. Eng. Des. 192 (2023) 113621, Sec. 2: halo particles are born
@@ -984,6 +1083,7 @@ class _ParticlesWorkspaceWidget(QWidget):
 
         self._sources_editor.refresh_particle_types(self._types_editor.get_particle_types())
         self._on_plasma_model_changed()
+        self._on_forced_pot_toggled()
         self._on_beamlets_changed()
 
     # --- Multi-beamlet extraction ---------------------------------------------------
@@ -1248,8 +1348,11 @@ class _ParticlesWorkspaceWidget(QWidget):
             for source in self._sources_editor.get_sources():
                 uniform = source.get("uniform")
                 if isinstance(uniform, dict):
-                    half_width = max(half_width, 0.5 * float(uniform.get("widthMeters") or 0.0))
-                    half_height = max(half_height, 0.5 * float(uniform.get("heightMeters") or 0.0))
+                    # A disc is bounded by its circumscribing square, so a radius counts as
+                    # a half-extent of r in both axes.
+                    radius = float(uniform.get("radiusMeters") or 0.0)
+                    half_width = max(half_width, 0.5 * float(uniform.get("widthMeters") or 0.0), radius)
+                    half_height = max(half_height, 0.5 * float(uniform.get("heightMeters") or 0.0), radius)
         except Exception:                                       # noqa: BLE001
             return ""
 
@@ -1338,6 +1441,28 @@ class _ParticlesWorkspaceWidget(QWidget):
             )
         self._notify_change()
 
+    def _on_forced_pot_toggled(self) -> None:
+        """Grey out the forced-potential inputs when disabled and say what they will do."""
+        enabled = self._forced_pot_enabled.isChecked()
+        self._forced_pot_fields.setEnabled(enabled)
+        if not enabled:
+            self._forced_pot_note.setText(
+                "The upstream volume is solved normally. With the nsimp model its "
+                "uncompensated positive charge lifts it a few volts above the boundaries "
+                "that bracket it."
+            )
+        elif float(self._forced_pot_half_width.value()) <= 0.0:
+            self._forced_pot_note.setText(
+                "Half-width 0: the whole slab is pinned, so it is gradient-free and "
+                "particles drift through it in straight lines."
+            )
+        else:
+            self._forced_pot_note.setText(
+                "Only the volume outside |x| or |y| = {:.1f} mm is pinned; the beamlet "
+                "itself stays solved.".format(1.0e3 * float(self._forced_pot_half_width.value()))
+            )
+        self._notify_change()
+
     def _beamlet_multiplier(self) -> int:
         """How many beamlets the current settings produce; 1 when disabled or invalid."""
         if not getattr(self, "_beamlets_enabled", None) or not self._beamlets_enabled.isChecked():
@@ -1370,6 +1495,22 @@ class _ParticlesWorkspaceWidget(QWidget):
         self._tanh_width.setValue(float(plasma.get("tanhWidthEV") or 1.0))
         self._meniscus_voltage.setValue(float(plasma.get("meniscusVoltageVolts") or 0.0))
 
+        forced = (
+            plasma.get("forcedPotentialVolume")
+            if isinstance(plasma.get("forcedPotentialVolume"), dict)
+            else {}
+        )
+        self._forced_pot_enabled.setChecked(bool(forced.get("enabled", False)))
+        self._forced_pot_volts.setValue(float(forced.get("potentialV") or 0.0))
+        # maxZ and halfWidth are meaningful at 0 -- "reuse initial plasma max z" and
+        # "pin the whole slab" -- so they cannot use the `or default` idiom above.
+        forced_max_z = forced.get("maxZMeters")
+        self._forced_pot_max_z.setValue(float(forced_max_z) if forced_max_z is not None else 0.0)
+        forced_half_width = forced.get("halfWidthMeters")
+        self._forced_pot_half_width.setValue(
+            float(forced_half_width) if forced_half_width is not None else 0.010
+        )
+
         halo = particles.get("halo") if isinstance(particles.get("halo"), dict) else {}
         self._halo_enabled.setChecked(bool(halo.get("enabled", False)))
         self._halo_fraction.setValue(float(halo.get("currentFractionPercent") or 8.0))
@@ -1387,6 +1528,7 @@ class _ParticlesWorkspaceWidget(QWidget):
         self._beamlets_row_shift.setValue(float(beamlets.get("rowShiftXMeters") or 0.0))
 
         self._on_halo_toggled()
+        self._on_forced_pot_toggled()
         self._on_plasma_model_changed()
         self._on_beamlets_changed()
 
@@ -1415,6 +1557,15 @@ class _ParticlesWorkspaceWidget(QWidget):
         else:
             particles["plasma"]["tanhWidthEV"] = float(self._tanh_width.value())
             particles["plasma"]["meniscusVoltageVolts"] = float(self._meniscus_voltage.value())
+        # Written only when enabled, so an untouched case produces the same authoring
+        # JSON it did before this option existed.
+        if self._forced_pot_enabled.isChecked():
+            particles["plasma"]["forcedPotentialVolume"] = {
+                "enabled": True,
+                "potentialV": float(self._forced_pot_volts.value()),
+                "maxZMeters": float(self._forced_pot_max_z.value()),
+                "halfWidthMeters": float(self._forced_pot_half_width.value()),
+            }
         # Written only when enabled: an absent block means no halo, all the way down to the
         # runtime, so a case cannot acquire one by defaulting.
         if self._halo_enabled.isChecked():

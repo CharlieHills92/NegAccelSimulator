@@ -247,7 +247,11 @@ size_t ParticleManager::addBeamHalo(ParticleDataBase3D* pdb,
             static_cast<size_t>(llround(fraction * static_cast<double>(ref.particleCount)));
         if (n_halo == 0U) continue;
 
-        const double src_current_A = ref.currentDensityAm2 * ref.widthMeters * ref.heightMeters;
+        // Through emissionAreaM2(), not width*height: a cylindrical source has no rectangle,
+        // and taking the halo fraction of a rectangle it does not have would scale the halo
+        // current by 4/pi -- 27 % too much -- while the log still reported the right
+        // percentage.
+        const double src_current_A = ref.currentDensityAm2 * ref.emissionAreaM2();
         const double cx = ref.centerMeters[0];
         const double cy = ref.centerMeters[1];
 
@@ -357,10 +361,12 @@ void ParticleManager::defineParticleDatabase(const Geometry& geometry, const Sim
              ++it) {
             const SimulationParameters::ParticleSourceDefinition& source = *it;
 
-            if (source.sourceModel != "uniform") {
+            if (source.sourceModel != "uniform" && !source.isCylindrical()) {
                 throw Error(
                     ERROR_LOCATION,
-                    "Only uniform particleSources are supported by the current C++ runtime");
+                    "Particle source '" + source.id + "' has sourceModel '" +
+                        source.sourceModel + "'; the C++ runtime emits 'uniform' "
+                        "(rectangle) and 'cylindrical' (disc)");
             }
 
             Vec3D center(source.centerMeters[0], source.centerMeters[1], source.centerMeters[2]);
@@ -384,19 +390,47 @@ void ParticleManager::defineParticleDatabase(const Geometry& geometry, const Sim
             // different number than it was asked for.
             const size_t first_particle = pdb->size();
 
-            pdb->add_rectangular_beam_with_energy(
-                source.particleCount,
-                source.currentDensityAm2,
-                source.chargeState,
-                source.massU,
-                source.axialEnergyEV,
-                source.parallelTemperatureEV,
-                source.perpendicularTemperatureEV,
-                center,
-                dir1,
-                dir2,
-                0.5 * source.widthMeters,
-                0.5 * source.heightMeters);
+            // The two emitters are the same function in the library with a different
+            // footprint: both sample the same energy and temperature distributions, both
+            // accumulate the plasma reference density as _rhosum += J/v, and both set the
+            // macroparticle charge to J*area/N (M_PI*r*r for the disc, 4*halfw*halfh for the
+            // rectangle). So the meniscus model, the perveance limit and the per-beamlet
+            // division of rhosum behave identically whichever is chosen -- only which points
+            // of the emission plane are populated changes.
+            //
+            // A disc matters because the apertures are round. A rectangle inscribing the
+            // bore wastes no particles but under-fills the corners of the meniscus; a
+            // rectangle circumscribing it fires its corners straight into the grid body,
+            // which is what put ~20 % of the primaries of a 20x20 mm source into the plasma
+            // grid of a 10 mm-radius chamfer mouth.
+            if (source.isCylindrical()) {
+                pdb->add_cylindrical_beam_with_energy(
+                    source.particleCount,
+                    source.currentDensityAm2,
+                    source.chargeState,
+                    source.massU,
+                    source.axialEnergyEV,
+                    source.parallelTemperatureEV,
+                    source.perpendicularTemperatureEV,
+                    center,
+                    dir1,
+                    dir2,
+                    source.radiusMeters);
+            } else {
+                pdb->add_rectangular_beam_with_energy(
+                    source.particleCount,
+                    source.currentDensityAm2,
+                    source.chargeState,
+                    source.massU,
+                    source.axialEnergyEV,
+                    source.parallelTemperatureEV,
+                    source.perpendicularTemperatureEV,
+                    center,
+                    dir1,
+                    dir2,
+                    0.5 * source.widthMeters,
+                    0.5 * source.heightMeters);
+            }
 
             tagParticleRange(
                 first_particle,
@@ -410,12 +444,17 @@ void ParticleManager::defineParticleDatabase(const Geometry& geometry, const Sim
 
             total_particles += source.particleCount;
             total_current_density += source.currentDensityAm2;
-            total_current += source.currentDensityAm2 * source.widthMeters * source.heightMeters;
+            total_current += source.currentDensityAm2 * source.emissionAreaM2();
         }
 
         const size_t halo_particles = addBeamHalo(pdb, params, total_current);
 
-        particles = pdb;
+        // setParticles(), not a raw assignment: run_simulation() calls this once per
+        // iteration when pdbincycle is set, and a raw assignment orphaned the previous
+        // database together with every trajectory traced into it. At 0.5 mm that leaked
+        // ~3 GB (single beamlet) to ~7 GB (four beamlets) per iteration and drove
+        // Multi_beamlet-3 into the Slurm OOM killer at iteration 23/25 (162 GB).
+        setParticles(pdb);
         ibsimu.message(1) << "Particle database created with " << total_particles
                           << " particles from " << sources.size() << " configured source(s), total J="
                           << total_current_density << " A/m²" << endl;
@@ -448,7 +487,7 @@ void ParticleManager::defineParticleDatabase(const Geometry& geometry, const Sim
         0.5 * (x_end - x_start),
         0.5 * (y_end - y_start));
 
-    particles = pdb;
+    setParticles(pdb);   // see the note on the multi-source path above
 
     ibsimu.message(1) << "Particle database created with " << params.getNParticles()
                       << " particles, J=" << params.getJIon() << " A/m²" << endl;
@@ -480,8 +519,8 @@ void ParticleManager::defineParticleDatabase(const Geometry& geometry, const Sim
         loadEmitter(pdb, emitter_file, -1.0, 1.0, 1.0); // Reversed velocities, different mass factor for visualization
     }
 
-    particles = pdb;
-    
+    setParticles(pdb);   // see the note on the multi-source path above
+
     ibsimu.message(1) << "Particle database created with " << pdb->size() << " particles from emitter: " << emittername << endl;
 }
 

@@ -14,7 +14,10 @@ from .beamlets import (
 
 
 SUPPORTED_PLASMA_MODELS = {"nsimp", "shield"}
-SUPPORTED_SOURCE_MODELS = {"uniform"}
+# "uniform" is a rectangle, "cylindrical" a disc. Both map to sibling IBSimu
+# emitters that sample identically and accumulate the same plasma reference
+# density; only the footprint of the emission plane differs.
+SUPPORTED_SOURCE_MODELS = {"uniform", "cylindrical"}
 
 
 def build_particle_sources(particle_source: dict[str, Any]) -> dict[str, Any]:
@@ -186,12 +189,33 @@ def build_runtime_particle_sources(
         axial_energy = require_number(raw_source, "axialEnergyEV", context)
         uniform = require_object(raw_source, "uniform", context)
 
-        width = require_number(uniform, "widthMeters", f"{context}.uniform")
-        height = require_number(uniform, "heightMeters", f"{context}.uniform")
-        if width <= 0.0:
-            raise WorkflowError(f"{context}.uniform.widthMeters must be greater than zero")
-        if height <= 0.0:
-            raise WorkflowError(f"{context}.uniform.heightMeters must be greater than zero")
+        # Emission footprint, read according to the model. A cylindrical source emits from a
+        # disc and has no rectangle; carrying both would leave it ambiguous which one the
+        # runtime uses, so each model accepts only its own keys.
+        cylindrical = source_model == "cylindrical"
+        radius = None
+        width = height = None
+        if cylindrical:
+            radius = require_number(uniform, "radiusMeters", f"{context}.uniform")
+            if radius <= 0.0:
+                raise WorkflowError(f"{context}.uniform.radiusMeters must be greater than zero")
+            if "widthMeters" in uniform or "heightMeters" in uniform:
+                raise WorkflowError(
+                    f"{context}.uniform has both radiusMeters and widthMeters/heightMeters; a "
+                    "cylindrical source emits from the disc, so remove the rectangle"
+                )
+        else:
+            width = require_number(uniform, "widthMeters", f"{context}.uniform")
+            height = require_number(uniform, "heightMeters", f"{context}.uniform")
+            if width <= 0.0:
+                raise WorkflowError(f"{context}.uniform.widthMeters must be greater than zero")
+            if height <= 0.0:
+                raise WorkflowError(f"{context}.uniform.heightMeters must be greater than zero")
+            if "radiusMeters" in uniform:
+                raise WorkflowError(
+                    f"{context}.uniform has radiusMeters but sourceModel is '{source_model}'; set "
+                    "sourceModel to 'cylindrical' to emit from the disc"
+                )
 
         center = _require_number_vector(uniform, "centerMeters", 3, f"{context}.uniform")
         main_direction = _require_number_vector(uniform, "mainDirection", 3, f"{context}.uniform")
@@ -218,13 +242,15 @@ def build_runtime_particle_sources(
                 "parallelTemperatureEV": float(raw_source.get("parallelTemperatureEV", 0.0)),
                 "axialEnergyEV": float(axial_energy),
                 "sourceModel": source_model,
-                "uniform": {
-                    "centerMeters": center,
-                    "mainDirection": main_direction,
-                    "inPlaneReferenceDirection": in_plane_reference,
-                    "widthMeters": float(width),
-                    "heightMeters": float(height),
-                },
+                "uniform": dict(
+                    {
+                        "centerMeters": center,
+                        "mainDirection": main_direction,
+                        "inPlaneReferenceDirection": in_plane_reference,
+                    },
+                    **({"radiusMeters": float(radius)} if cylindrical
+                       else {"widthMeters": float(width), "heightMeters": float(height)}),
+                ),
             }
         )
 
@@ -268,6 +294,30 @@ def build_particle_plasma(particles: dict[str, Any]) -> dict[str, Any]:
         runtime_plasma["meniscusVoltageVolts"] = float(
             require_number(plasma, "meniscusVoltageVolts", "particles.plasma")
         )
+
+    forced = plasma.get("forcedPotentialVolume")
+    if isinstance(forced, dict):
+        # Carried through verbatim so the runtime config keeps the same shape the C++
+        # reads (simulation.solver.forcedPotentialVolume). Only the keys that are
+        # present are emitted: SimulationParameters leaves the rest at its own
+        # defaults, and writing them here would hide a later change to those.
+        runtime_forced: dict[str, Any] = {}
+        if "enabled" in forced:
+            runtime_forced["enabled"] = bool(forced["enabled"])
+        if "potentialV" in forced:
+            runtime_forced["potentialV"] = float(
+                require_number(forced, "potentialV", "particles.plasma.forcedPotentialVolume")
+            )
+        if "maxZMeters" in forced:
+            runtime_forced["maxZMeters"] = float(
+                require_number(forced, "maxZMeters", "particles.plasma.forcedPotentialVolume")
+            )
+        if "halfWidthMeters" in forced:
+            runtime_forced["halfWidthMeters"] = float(
+                require_number(forced, "halfWidthMeters", "particles.plasma.forcedPotentialVolume")
+            )
+        if runtime_forced:
+            runtime_plasma["forcedPotentialVolume"] = runtime_forced
 
     return runtime_plasma
 
