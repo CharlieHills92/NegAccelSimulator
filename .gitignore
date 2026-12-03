@@ -6,6 +6,11 @@ NegAccelExec
 Simulator
 Simulator_shield
 main.cpp_OLD
+# Test binaries from the Makefile's test_* targets; their sources are tracked
+test_species_isotope
+test_grid_power
+test_mtf_grid_power
+test_load_and_trace
 
 # ibsimu library - exclude static archive (large) and backup headers
 lib/

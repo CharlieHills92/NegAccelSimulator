@@ -132,6 +132,14 @@ test_mtf_grid_power: $(TEST_OBJECTS) test_mtf_grid_power.o
 test_load_and_trace: $(TEST_OBJECTS) test_load_and_trace.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 
+# Species classification must stay isotope-aware, or a deuterium run silently
+# misreads every cross section. Depends on funct.cpp alone, so unlike the targets
+# above it neither links IBSimu nor needs a case to run against: it builds and
+# runs in about a second, and runs itself as part of being built.
+test_species_isotope: test_species_isotope.cpp funct.cpp
+	$(CXX) $(CXXFLAGS) -o $@ $^
+	./$@
+
 # Help target
 help:
 	@echo "Available targets:"
