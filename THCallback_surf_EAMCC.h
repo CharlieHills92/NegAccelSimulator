@@ -22,7 +22,7 @@ using namespace std;
 // ManageSimulation_New.cpp includes both headers and neither guards these macros, so a
 // mismatch silently gives the gas and surface callbacks different ceilings, with no
 // warning from the compiler or at run time.
-#define MAX_GENERATION_DEPTH 5
+#define MAX_GENERATION_DEPTH 4
 #define MAX_PARTICLE_COUNT 20000000
 #ifndef MAX_SECONDARY_PARTICLES_PER_PASS
 #define MAX_SECONDARY_PARTICLES_PER_PASS 1000000

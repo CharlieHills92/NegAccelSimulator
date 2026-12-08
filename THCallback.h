@@ -17,7 +17,7 @@
 using namespace std;
 
 // Add safety constants
-#define MAX_GENERATION_DEPTH 5
+#define MAX_GENERATION_DEPTH 4
 // Total population ceiling, primaries included: once it is reached the callbacks stop
 // creating secondaries, so a run that hits it is silently missing stripping and surface
 // products. Must stay equal to the copy in THCallback_surf_EAMCC.h, because
