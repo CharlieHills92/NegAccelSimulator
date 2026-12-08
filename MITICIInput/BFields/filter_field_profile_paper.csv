@@ -1,0 +1,55 @@
+# Filter-field axial profile digitised from Pimazzoni et al.,
+# Fusion Engineering and Design 192 (2023) 113621, the magnetic-field figure
+# that plots 20*Bx and By in mT against z in mm.
+#
+# Column 2 is the quantity AS PLOTTED, i.e. 20*Bx in mT. The generator divides
+# by 20 and converts to tesla; keep this column in the plotted units so a value
+# can be checked against the figure without arithmetic.
+#
+# These points are read off the published figure BY EYE. On that figure the
+# y-axis spans 160 mT across roughly 420 pixels, so one pixel is 0.38 mT and a
+# careful reading is worth about +/-0.8 mT. That is ~2 % at the minimum of the
+# curve and ~6 % out in the tail, and it -- not the interpolation -- is what
+# limits how well the generated field matches the paper. See the --help of
+# tools/make_filter_field.py.
+#
+# To improve the fidelity, replace these rows with better numbers (from the
+# authors' data, a higher-resolution scan, or a proper digitiser) and re-run the
+# generator. Nothing else has to change.
+#
+# z_mm, twenty_Bx_mT
+0,    60.0
+2,    44.0
+4,    29.0
+6,    15.0
+8,     2.0
+10,   -9.0
+12,  -18.0
+14,  -25.0
+16,  -31.0
+18,  -35.0
+20,  -38.0
+24,  -41.0
+28,  -42.5
+32,  -43.0
+36,  -43.0
+40,  -42.8
+50,  -42.0
+60,  -41.2
+80,  -39.5
+100, -37.5
+128, -34.5
+150, -32.5
+175, -30.5
+200, -28.5
+233, -26.0
+260, -24.5
+300, -22.5
+338, -20.5
+375, -19.0
+410, -17.5
+445, -16.5
+480, -15.0
+520, -13.8
+553, -12.8
+570, -12.4
