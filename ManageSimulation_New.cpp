@@ -547,8 +547,11 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             if (thcstr == nullptr) {
                 static double mass = parameters->getMIons();
                 string density_profile = parameters->getStrippingDensityProfile();
+                // Same threshold as the secondaries callback below: iterations 1..N-1 and
+                // iteration N must gate stripping identically.
                 thcstr = new THCallback_strip(debugprint, pdb, mass, periodicity_empty,
-                                             cross_section_processes, density_profile);
+                                             cross_section_processes, density_profile,
+                                             parameters->getStrippingMinimumZ());
             }
             if (thcsec == nullptr) {
                 static double mass = parameters->getMIons();
@@ -1034,7 +1037,8 @@ bool ManageSimulation::trace_particles_with_loaded_fields(bool use_stripping) {
                 parameters->getCrossSectionProcesses();
             
             thcstr = new THCallback_strip(false, pdb, mass, periodicity_empty,
-                                          cross_section_processes, density_profile);
+                                          cross_section_processes, density_profile,
+                                          parameters->getStrippingMinimumZ());
             
             // if (parameters->getIncludeStripping() > 1) {
             if (true) { // Always create secondaries callback for tracing if stripping is enabled

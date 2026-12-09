@@ -246,7 +246,18 @@ private:
     vector<double> _periodicity;
     bool _periodic;
     vector<thcallback_detail::GenericCrossSectionProcess> _processes;
-    
+
+    /*! \brief Axial threshold below which no gas collision is applied, in m.
+     *
+     *  The same SimulationParameters::getStrippingMinimumZ() value that
+     *  THCallback_secondaries stores as _secondary_z_min. This callback runs iterations
+     *  1..N-1 and that one runs iteration N, so the two must gate identically or the
+     *  space-charge solution converges under different physics than the final pass that
+     *  produces the reported results. It used to be a hardcoded 0.007 here, which ignored
+     *  the configured value outright and differed from the default by one mesh cell.
+     */
+    double _strip_z_min;
+
     int _counter;
 
     void handleConfiguredProcesses( ParticleBase *particle,
@@ -287,38 +298,46 @@ private:
 public:
 
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
-                      const std::string& density_filename )
+                      const std::string& density_filename, double strip_z_min )
         : THCallback_strip( debugprint,
                             pdb,
                             mass,
                             vector<double>(),
                             std::vector<SimulationParameters::CrossSectionProcessDefinition>(),
-                            density_filename ) {}
+                            density_filename,
+                            strip_z_min ) {}
 
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
                       const std::vector<SimulationParameters::CrossSectionProcessDefinition>& processes,
-                      const std::string& density_filename )
-        : THCallback_strip( debugprint, pdb, mass, vector<double>(), processes, density_filename ) {}
+                      const std::string& density_filename, double strip_z_min )
+        : THCallback_strip( debugprint, pdb, mass, vector<double>(), processes,
+                            density_filename, strip_z_min ) {}
 
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
-                      const vector<double>& periodicity, const std::string& density_filename )
+                      const vector<double>& periodicity, const std::string& density_filename,
+                      double strip_z_min )
         : THCallback_strip( debugprint,
                             pdb,
                             mass,
                             periodicity,
                             std::vector<SimulationParameters::CrossSectionProcessDefinition>(),
-                            density_filename ) {}
+                            density_filename,
+                            strip_z_min ) {}
 
+    // strip_z_min has no default on purpose: a default would let a caller silently fall
+    // back to a threshold the configuration never asked for, which is the bug this
+    // parameter exists to remove.
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
                       const vector<double>& periodicity,
                       const std::vector<SimulationParameters::CrossSectionProcessDefinition>& processes,
-                      const std::string& density_filename ) {
+                      const std::string& density_filename, double strip_z_min ) {
         // Random numbers come from cbthread::rng(), a per-thread generator. See
         // CallbackThreading.h for why a shared ibsimu Random cannot be used once
         // iterate_trajectories() runs on more than one thread.
         _debugprint=debugprint;
         _pdb=pdb;
         _mass=mass;
+        _strip_z_min=strip_z_min;
         _periodicity=periodicity;
         _processes = thcallback_detail::build_generic_processes(processes);
         _periodic=false;
@@ -369,12 +388,16 @@ public:
         // double energy = 0.5*particle->m()*vel*vel/1.6e-19;
 		double energy = particle->m()*SPEED_C2*(1./sqrt(1.-(vel*vel)/(SPEED_C2))-1.)/CHARGE_E; // in eV
         // cout << "zLOC = " << (*pend)[5] << endl;
-        if ( (*pend)[5]>0.007 && (*pend)[6]>0  ) {
+        // Identical gate to THCallback_secondaries: same configured axial threshold, and
+        // "still moving" rather than "moving forward". Gas collisions do not care which way
+        // a particle travels, so the old (*pend)[6]>0 excluded backstreaming particles from
+        // stripping in iterations 1..N-1 while iteration N stripped them.
+        if ( (*pend)[5] > _strip_z_min && pend->speed() > 0.0 ) {
             if( !_processes.empty() ) {
                 if( particle->m() > 0.0 && energy >= 10.0 ) {
                     double zc=(*pcur)[5];
                     bool ciaone;
-                    double target_n=density_at_z( zc, 0.3, pos, dens, ciaone );
+                    double target_n=density_at_z( zc, pos, dens, ciaone );
                     double delta = sqrt( ((*pend)[1]-(*pcur)[1])*((*pend)[1]-(*pcur)[1])+((*pend)[3]-(*pcur)[3])*((*pend)[3]-(*pcur)[3])+((*pend)[5]-(*pcur)[5])*((*pend)[5]-(*pcur)[5]) );
                     handleConfiguredProcesses( particle, energy, target_n, delta );
                 }
@@ -829,8 +852,15 @@ public:
             return;
         }
         
-        // Limit generation depth to prevent infinite chains
-        int generation = particle->gen();
+        // Limit generation depth to prevent infinite chains.
+        //
+        // Decode with %100 before comparing. Surface-generated particles carry
+        // gen + SURFACE_GENERATION_OFFSET (101), so testing the raw value put every one of
+        // them past any sane depth limit and no surface secondary could ever produce a gas
+        // secondary, whatever its real cascade depth. Since 101 == 1 (mod 100), the modulo
+        // counts total depth across any mix of volume and surface events.
+        // THCallback_surf_EAMCC.h does the same decode, for the same reason.
+        int generation = particle->gen() % 100;
         if (generation >= MAX_GENERATION_DEPTH) {
             if (debug) {
                 warnOnce(_generation_limit_warned,
@@ -852,7 +882,7 @@ public:
                 
         double zc=(*pcur)[5];
         bool ciaone = true;
-        double target_n=density_at_z( zc, 0.3, pos, dens, ciaone );
+        double target_n=density_at_z( zc, pos, dens, ciaone );
         
         // Validate target density
         if (!std::isfinite(target_n) || target_n < 0) {
@@ -882,7 +912,10 @@ public:
 		// Apply configured gas processes and optional periodic wrapping.
         if ( (*pend)[5] > _secondary_z_min && pend->speed() > 0.0 ) {
             if( !_processes.empty() ) {
-                if( energy >= 10.0 && abs(particle->gen()%100)<5 ) {
+                // Same depth limit as the secondary-creation guard above, via the macro
+                // rather than a literal: the two must move together, and a hardcoded 5 here
+                // would silently outlive any change to MAX_GENERATION_DEPTH.
+                if( energy >= 10.0 && abs(particle->gen()%100) < MAX_GENERATION_DEPTH ) {
                     handleConfiguredProcesses( particle, pcur, pend, energy, target_n, delta );
                 }
             }

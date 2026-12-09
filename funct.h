@@ -72,8 +72,13 @@ bool is_unextracted_primary_negative_ion(double mass, double charge, double vz, 
  *  used to be passed by value all the way down into _interp1, which copied the entire
  *  density profile twice per call -- a heap allocation in the innermost loop of the
  *  simulation, and allocator contention once that loop is threaded.
+ *
+ *  Takes no pressure argument. It used to, and never read it: the three call sites all
+ *  passed a literal 0.3 that did nothing, while reading as though the profile were being
+ *  scaled to a pressure. The density comes entirely from the interpolated profile file.
+ *  Reinstate a pressure only as a deliberate, used parameter.
  */
-double density_at_z( double zc, double pressure, const vector<double>& pos, const vector<double>& dens, bool & ciaone );
+double density_at_z( double zc, const vector<double>& pos, const vector<double>& dens, bool & ciaone );
 void load_density_profile( string filename, vector<double>& pos, vector<double>& dens );
 /// 1 D interpolation of a float in a interval of 2 float
 double interp1(double x1,double x2, double y1, double y2, double xi);
