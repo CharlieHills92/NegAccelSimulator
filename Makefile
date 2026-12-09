@@ -58,6 +58,12 @@ DEPS = $(OBJECTS:.o=.d)
 
 .PHONY: all clean distclean bootstrap-ibsimu test test_grid_power test_mtf_grid_power test_load_and_trace guard-env
 
+# GNU make takes the first explicit rule in the file as the default goal, and guard-env is
+# declared before all:. Plain `make` therefore ran only the environment check, printed
+# nothing and exited 0 without building anything. Stated explicitly rather than by
+# reordering, so the rules stay where their authors put them.
+.DEFAULT_GOAL := all
+
 guard-env:
 	@if [ "$${NEGACCEL_ENV_READY}" != "1" ]; then \
 		echo "Build environment not initialized."; \
