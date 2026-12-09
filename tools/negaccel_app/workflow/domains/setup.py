@@ -96,6 +96,15 @@ def build_simulation(
             "currentDensityTolerance": float(run.get("convergence", {}).get("currentDensityTolerance", 1.0)),
         },
     }
+    # Both of the following are written only when the case asks for them, so a runtime JSON
+    # generated from an untouched authoring file is byte-for-byte what it was before these
+    # options existed -- and the C++ defaults match the absent case.
+    space_charge = run.get("spaceCharge", {})
+    if not isinstance(space_charge, dict):
+        raise WorkflowError("run.spaceCharge must be an object when provided")
+    if "dampFirstDeposit" in space_charge:
+        simulation["spaceCharge"]["dampFirstDeposit"] = bool(space_charge["dampFirstDeposit"])
+
     if "threadCount" in run:
         simulation["threadCount"] = int(require_number(run, "threadCount", "run"))
     if plasma is None:
@@ -123,6 +132,22 @@ def build_simulation(
                         f"for mesh {node_counts[0]} x {node_counts[1]} x {node_counts[2]}"
                     )
             simulation["solver"]["multigrid"] = multigrid
+
+    # Applies to either solver -- it is a property of the outer Picard loop, not of the
+    # linear algebra underneath it -- so it sits beside the per-solver blocks rather than
+    # inside one of them.
+    schedule = _copy_solver_block(solver, "toleranceSchedule")
+    if schedule:
+        if "tightenForLastIterations" in schedule:
+            tighten = int(schedule["tightenForLastIterations"])
+            if tighten < 1:
+                raise WorkflowError(
+                    "run.solver.toleranceSchedule.tightenForLastIterations must be at least "
+                    "1: the final iteration produces every diagnostic and field export, so "
+                    "it has to be solved at the authored tolerance"
+                )
+            schedule["tightenForLastIterations"] = tighten
+        simulation["solver"]["toleranceSchedule"] = schedule
 
     if "domainIndex" in domain_decomposition:
         simulation["domainDecomposition"]["domainIndex"] = int(domain_decomposition["domainIndex"])

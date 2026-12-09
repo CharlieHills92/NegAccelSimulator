@@ -195,9 +195,11 @@
               "sourceModel": {
                 "type": "string",
                 "enum": [
-                  "uniform"
+                  "uniform",
+                  "cylindrical"
                 ],
-                "default": "uniform"
+                "default": "uniform",
+                "description": "Emission footprint. 'uniform' is a rectangle described by widthMeters/heightMeters; 'cylindrical' is a disc described by radiusMeters. Exactly one of the two sets of keys may be present. A disc matches a round aperture, so no particle is emitted into the grid body around the bore mouth."
               },
               "particleCount": {
                 "type": "integer",
@@ -255,6 +257,11 @@
                   },
                   "heightMeters": {
                     "$ref": "#/$defs/positiveNumber"
+                  },
+                  "radiusMeters": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Radius of the emission disc, for sourceModel 'cylindrical'. Mutually exclusive with widthMeters/heightMeters."
                   }
                 }
               }
@@ -289,6 +296,27 @@
             },
             "meniscusVoltageVolts": {
               "type": "number"
+            },
+            "forcedPotentialVolume": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Pin an upstream slab to a fixed potential instead of solving it there. The nsimp model adds a uniform positive compensating charge at every vacuum node; the traced beam cancels it inside the beamlet but nothing cancels it outside, so the gap between the z-min plane and the plasma grid floats to a few volts and pushes drifting ions sideways.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "potentialV": {
+                  "type": "number"
+                },
+                "maxZMeters": {
+                  "type": "number",
+                  "description": "Upstream extent of the forced volume. Omit or set <= 0 to reuse initialPlasmaMaxZMeters. Keep it at or below the plasma grid so the meniscus is left untouched."
+                },
+                "halfWidthMeters": {
+                  "$ref": "#/$defs/nonNegativeNumber",
+                  "description": "Nodes with |x| or |y| greater than this are forced; it should cover the beamlet (or the whole aperture lattice). Set to 0 to force the entire upstream slab, which combined with bfield suppression makes the drift region force-free so particles cross it in straight lines."
+                }
+              }
             }
           },
           "anyOf": [
@@ -805,6 +833,32 @@
                   "minimum": 1
                 }
               }
+            },
+            "toleranceSchedule": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Solve the early iterations of the Picard loop at a looser tolerance. Those potentials are discarded when the particles are retraced, so only the trailing iterations that set the converged state need the authored tolerance.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Off by default; a case that does not ask for it is unchanged."
+                },
+                "earlyEps": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Linear-solve tolerance for the early iterations. Clamped so it can only ever be looser than the authored eps."
+                },
+                "earlyNewtonEps": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Newton tolerance for the early iterations, clamped the same way. BiCGSTAB only; the multigrid solver has no Newton tolerance and uses earlyEps for its cycle tolerance instead."
+                },
+                "tightenForLastIterations": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "How many trailing iterations run at the authored tolerances. Never zero: the last iteration produces every diagnostic and field export."
+                }
+              }
             }
           }
         },
@@ -814,6 +868,10 @@
           "properties": {
             "alphaCoeff": {
               "$ref": "#/$defs/nonNegativeNumber"
+            },
+            "dampFirstDeposit": {
+              "type": "boolean",
+              "description": "Relax the first space-charge deposit like every other one instead of assigning it at full weight. The first Poisson solve sees no space charge, so that deposit is not perveance-limited and overshoots; handing it to the first nonlinear solve undamped is what collapses the downstream current on iteration two. Changes the path to the self-consistent solution, not the solution. Default false."
             }
           }
         },

@@ -101,3 +101,19 @@ python3 tools/negaccel_workflow.py run-scan \
 ```
 
 The Python tool expands the scan first, then runs the simulator once per generated case JSON.
+
+## Building a filter field
+
+`make_filter_field.py` turns a tabulated axial Bx(z) profile into a `.fld` the
+simulator can load as a filter field. Run it with `--help`; its module docstring
+carries the conventions it assumes and the accuracy it can claim.
+
+It copies its mesh from an existing `.fld` rather than choosing one, because the
+mesh is not a free choice: the loader derives a single cubic step for all three
+axes, and refuses to add together fields whose meshes differ. A field on its own
+mesh will not load beside the others.
+
+It verifies its own output by re-reading the file it just wrote and exits
+non-zero if the agreement with the input profile is worse than the requested
+tolerance. That bounds the interpolation only -- when the profile was read off a
+printed figure, the digitisation is the larger error by far.

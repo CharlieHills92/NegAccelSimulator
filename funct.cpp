@@ -256,7 +256,7 @@ particle_kind int2kind(int num) {
 	return pk;
 }
 
-double density_at_z( double zc, double pressure, const vector<double>& pos, const vector<double>& dens, bool & ciaone ) {
+double density_at_z( double zc, const vector<double>& pos, const vector<double>& dens, bool & ciaone ) {
 	
 	double target_n=_interp1(pos, dens, zc, ciaone);
 	

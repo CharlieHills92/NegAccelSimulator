@@ -3,8 +3,8 @@
   "meshSizeMeters": 0.0005,
   "exportGeometryVtk": true,
   "domain": {
-    "xSizeMeters": 0.2,
-    "ySizeMeters": 0.2,
+    "xSizeMeters": 0.1,
+    "ySizeMeters": 0.07,
     "zSizeMeters": 0.568,
     "zStartMeters": 0.0
   },
@@ -12,7 +12,7 @@
     {
       "aperturePattern": {
         "countX": 5,
-        "countY": 5,
+        "countY": 3,
         "layout": "rectangular-grid",
         "outsidePatternIsSolid": true,
         "pitchXMeters": 0.02,
@@ -22,7 +22,7 @@
       "kind": "solid",
       "name": "PG",
       "rProfileMeters": [
-        0.011,
+        0.01,
         0.007,
         0.007,
         0.0075,
@@ -39,7 +39,7 @@
     {
       "aperturePattern": {
         "countX": 5,
-        "countY": 5,
+        "countY": 3,
         "layout": "rectangular-grid",
         "outsidePatternIsSolid": true,
         "pitchXMeters": 0.02,
@@ -52,7 +52,7 @@
         0.0075,
         0.006500000000000001,
         0.006500000000000001,
-        0.00824620095362544,
+        0.0085,
         0.009918779800795292
       ],
       "roundingRadiiMeters": [
@@ -73,7 +73,7 @@
     {
       "aperturePattern": {
         "countX": 5,
-        "countY": 5,
+        "countY": 3,
         "layout": "rectangular-grid",
         "outsidePatternIsSolid": true,
         "pitchXMeters": 0.02,
@@ -104,7 +104,7 @@
     {
       "aperturePattern": {
         "countX": 5,
-        "countY": 5,
+        "countY": 3,
         "layout": "rectangular-grid",
         "outsidePatternIsSolid": true,
         "pitchXMeters": 0.02,
@@ -135,7 +135,7 @@
     {
       "aperturePattern": {
         "countX": 5,
-        "countY": 5,
+        "countY": 3,
         "layout": "rectangular-grid",
         "outsidePatternIsSolid": true,
         "pitchXMeters": 0.02,
@@ -166,7 +166,7 @@
     {
       "aperturePattern": {
         "countX": 5,
-        "countY": 5,
+        "countY": 3,
         "layout": "rectangular-grid",
         "outsidePatternIsSolid": true,
         "pitchXMeters": 0.02,
@@ -197,7 +197,7 @@
     {
       "aperturePattern": {
         "countX": 5,
-        "countY": 5,
+        "countY": 3,
         "layout": "rectangular-grid",
         "outsidePatternIsSolid": true,
         "pitchXMeters": 0.02,
@@ -223,19 +223,6 @@
         0.541,
         0.556,
         0.557000001
-      ]
-    },
-    {
-      "boundaryId": 7,
-      "kind": "solid",
-      "name": "mask",
-      "rProfileMeters": [
-        0.01,
-        0.01
-      ],
-      "zProfileMeters": [
-        0.008,
-        0.009
       ]
     }
   ]

@@ -435,6 +435,27 @@
             "initialPlasmaMaxZMeters": {
               "type": "number"
             },
+            "forcedPotentialVolume": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Pin the upstream volume outside the beamlet to a fixed potential, suppressing the few-volt hill the nsimp model's uncompensated positive charge creates there.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "potentialV": {
+                  "type": "number"
+                },
+                "maxZMeters": {
+                  "type": "number",
+                  "description": "Upstream extent of the forced volume. Omit or set <= 0 to reuse initialPlasmaMaxZMeters."
+                },
+                "halfWidthMeters": {
+                  "$ref": "#/$defs/nonNegativeNumber",
+                  "description": "Nodes with |x| or |y| greater than this are forced; it should cover the beamlet (or the whole aperture lattice). Set to 0 to force the entire upstream slab, which combined with bfield suppression makes the drift region force-free so particles cross it in straight lines."
+                }
+              }
+            },
             "positiveIonTemperatureEV": {
               "$ref": "#/$defs/nonNegativeNumber"
             },

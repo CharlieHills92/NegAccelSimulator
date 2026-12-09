@@ -864,7 +864,7 @@ void DiagnosticsManager::generateDiagnosticData(const vector<double>& diagzpos, 
                 double density_val = 0.0;
                 if (pos.size() > 0 && dens.size() > 0) {
                     bool ciaone = true;
-                    density_val = density_at_z(zloc, 0.3, pos, dens, ciaone);
+                    density_val = density_at_z(zloc, pos, dens, ciaone);
                     // std::cerr << "  DEBUG: Density at z=" << zloc << " m = " << density_val 
                     //           << " kg/m³ (density profile loaded with " << pos.size() << " points)" << std::endl << std::flush;
                 } else {
@@ -878,8 +878,12 @@ void DiagnosticsManager::generateDiagnosticData(const vector<double>& diagzpos, 
                     try {
                         double sigma_single = 0.0;
                         double sigma_double = 0.0;
-                        // Use default mass of 1 amu (hydrogen) if M_IONS not available
-                        double mass_ions = 1.0;  // Default to hydrogen mass
+                        // Working-species ion mass, set from parameters->getMIons() during setup.
+                        // stripping_cross_at_E divides the energy by it to reach the matching
+                        // hydrogen-equivalent energy, so the hardcoded 1.0 that used to sit here
+                        // read every deuterium run's cross section at twice the correct energy.
+                        // Exactly a no-op for hydrogen, which is why it stayed latent.
+                        double mass_ions = ion_mass_u_;
                         double energy_eV = (*potential)(pos3d);
                         sigma_val = stripping_cross_at_E(energy_eV, mass_ions, sigma_single, sigma_double);
                         // std::cerr << "  DEBUG: Stripping cross section at E=" << energy_eV 

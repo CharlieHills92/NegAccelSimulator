@@ -481,8 +481,12 @@ SimulationParameters::ParticleSourceDefinition parseParticleSourceDefinition(
     if (!particle_source.contains("sourceModel") || !particle_source.at("sourceModel").is_string()) {
         throw runtime_error(context + ".sourceModel must be a string");
     }
-    if (particle_source.at("sourceModel").get<std::string>() != "uniform") {
-        throw runtime_error(context + ".sourceModel must be uniform in the current C++ runtime");
+    {
+        const std::string model = particle_source.at("sourceModel").get<std::string>();
+        if (model != "uniform" && model != "cylindrical") {
+            throw runtime_error(
+                context + ".sourceModel must be 'uniform' (rectangle) or 'cylindrical' (disc)");
+        }
     }
     if (!particle_source.contains("chargeState") || !particle_source.at("chargeState").is_number()) {
         throw runtime_error(context + ".chargeState must be numeric");
@@ -524,16 +528,43 @@ SimulationParameters::ParticleSourceDefinition parseParticleSourceDefinition(
         "inPlaneReferenceDirection",
         3,
         context + ".uniform");
-    if (!uniform.contains("widthMeters") || !uniform.at("widthMeters").is_number()) {
-        throw runtime_error(context + ".uniform.widthMeters must be numeric");
-    }
-    if (!uniform.contains("heightMeters") || !uniform.at("heightMeters").is_number()) {
-        throw runtime_error(context + ".uniform.heightMeters must be numeric");
-    }
-    parsed.widthMeters = uniform.at("widthMeters").get<double>();
-    parsed.heightMeters = uniform.at("heightMeters").get<double>();
-    if (parsed.widthMeters <= 0.0 || parsed.heightMeters <= 0.0) {
-        throw runtime_error(context + ".uniform.widthMeters and heightMeters must be > 0");
+    // The emission footprint is read according to the model. The geometry block keeps the
+    // name "uniform" for both, because centre and orientation are common to them and
+    // renaming it would break every existing case file.
+    if (parsed.isCylindrical()) {
+        if (!uniform.contains("radiusMeters") || !uniform.at("radiusMeters").is_number()) {
+            throw runtime_error(
+                context + ".uniform.radiusMeters must be numeric for a cylindrical source");
+        }
+        parsed.radiusMeters = uniform.at("radiusMeters").get<double>();
+        if (parsed.radiusMeters <= 0.0) {
+            throw runtime_error(context + ".uniform.radiusMeters must be > 0");
+        }
+        // A rectangle may also be present (a case converted from uniform keeps its old
+        // keys), but it is not what will be emitted. Reject the ambiguity rather than
+        // silently picking one, so nobody edits width and wonders why nothing changed.
+        if (uniform.contains("widthMeters") || uniform.contains("heightMeters")) {
+            throw runtime_error(
+                context + ".uniform has both radiusMeters and widthMeters/heightMeters; a "
+                          "cylindrical source emits from the disc, so remove the rectangle");
+        }
+    } else {
+        if (!uniform.contains("widthMeters") || !uniform.at("widthMeters").is_number()) {
+            throw runtime_error(context + ".uniform.widthMeters must be numeric");
+        }
+        if (!uniform.contains("heightMeters") || !uniform.at("heightMeters").is_number()) {
+            throw runtime_error(context + ".uniform.heightMeters must be numeric");
+        }
+        parsed.widthMeters = uniform.at("widthMeters").get<double>();
+        parsed.heightMeters = uniform.at("heightMeters").get<double>();
+        if (parsed.widthMeters <= 0.0 || parsed.heightMeters <= 0.0) {
+            throw runtime_error(context + ".uniform.widthMeters and heightMeters must be > 0");
+        }
+        if (uniform.contains("radiusMeters")) {
+            throw runtime_error(
+                context + ".uniform has radiusMeters but sourceModel is 'uniform'; set "
+                          "sourceModel to 'cylindrical' to emit from the disc");
+        }
     }
     // Beamlet identity, written by the multi-beamlet expansion. Optional on purpose: a
     // hand-written or pre-existing single-beamlet case has none and must stay valid, and
@@ -758,6 +789,16 @@ SimulationParameters::SimulationParameters()
     MG_COARSE_RELAXATION(1.7),
     MG_COARSE_MAX_ITERATIONS(10000U),
     MG_LOCAL_PLASMA_MAX_ITERATIONS(1U),
+    SOLVER_SCHEDULE_ENABLED(0U),
+    SOLVER_SCHEDULE_EARLY_EPS(1.0e-3),
+    SOLVER_SCHEDULE_EARLY_NEWTON_EPS(1.0e-2),
+    SOLVER_SCHEDULE_TIGHTEN_LAST(5U),
+    DAMP_FIRST_DEPOSIT(0U),
+    PLASMA_MODEL_FROM_FIRST_ITERATION(0U),
+    FORCED_POT_ENABLED(0U),
+    FORCED_POT_VOLTS(0.0),
+    FORCED_POT_MAX_Z(-1.0),
+    FORCED_POT_HALF_WIDTH(0.010),
       EXT_GAP(0.0),
       DOMAIN_X_SIZE(-1.0),
       DOMAIN_Y_SIZE(-1.0),
@@ -1158,6 +1199,26 @@ void SimulationParameters::parseJsonFile(const string& configFile) {
                     MG_LOCAL_PLASMA_MAX_ITERATIONS = multigrid.at("localPlasmaMaxIterations").get<uint>();
                 }
             }
+            if (solver.contains("plasmaModelFromFirstIteration")) {
+                PLASMA_MODEL_FROM_FIRST_ITERATION =
+                    solver.at("plasmaModelFromFirstIteration").get<bool>() ? 1U : 0U;
+            }
+            if (hasObject(solver, "toleranceSchedule")) {
+                const json& schedule = solver.at("toleranceSchedule");
+                if (schedule.contains("enabled")) {
+                    SOLVER_SCHEDULE_ENABLED = schedule.at("enabled").get<bool>() ? 1U : 0U;
+                }
+                if (schedule.contains("earlyEps")) {
+                    SOLVER_SCHEDULE_EARLY_EPS = schedule.at("earlyEps").get<double>();
+                }
+                if (schedule.contains("earlyNewtonEps")) {
+                    SOLVER_SCHEDULE_EARLY_NEWTON_EPS = schedule.at("earlyNewtonEps").get<double>();
+                }
+                if (schedule.contains("tightenForLastIterations")) {
+                    SOLVER_SCHEDULE_TIGHTEN_LAST =
+                        schedule.at("tightenForLastIterations").get<uint>();
+                }
+            }
             if (solver.contains("plasmaModel")) {
                 SHIELD_MODEL = shieldModelFromType(solver.at("plasmaModel").get<string>());
             } else if (solver.contains("shieldModel")) {
@@ -1165,6 +1226,21 @@ void SimulationParameters::parseJsonFile(const string& configFile) {
             }
             if (solver.contains("initialPlasmaMaxZMeters")) {
                 INITIAL_PLASMA_MAX_Z = solver.at("initialPlasmaMaxZMeters").get<double>();
+            }
+            if (hasObject(solver, "forcedPotentialVolume")) {
+                const json& forced = solver.at("forcedPotentialVolume");
+                if (forced.contains("enabled")) {
+                    FORCED_POT_ENABLED = forced.at("enabled").get<bool>() ? 1U : 0U;
+                }
+                if (forced.contains("potentialV")) {
+                    FORCED_POT_VOLTS = forced.at("potentialV").get<double>();
+                }
+                if (forced.contains("maxZMeters")) {
+                    FORCED_POT_MAX_Z = forced.at("maxZMeters").get<double>();
+                }
+                if (forced.contains("halfWidthMeters")) {
+                    FORCED_POT_HALF_WIDTH = forced.at("halfWidthMeters").get<double>();
+                }
             }
             if (SHIELD_MODEL == 0U) {
                 if (solver.contains("positiveIonTemperatureEV")) {
@@ -1189,6 +1265,10 @@ void SimulationParameters::parseJsonFile(const string& configFile) {
 
         if (hasObject(simulation, "spaceCharge")) {
             const json& space_charge = simulation.at("spaceCharge");
+            if (space_charge.contains("dampFirstDeposit")) {
+                DAMP_FIRST_DEPOSIT =
+                    space_charge.at("dampFirstDeposit").get<bool>() ? 1U : 0U;
+            }
             if (space_charge.contains("alphaCoeff")) {
                 ALPHA_COEFF = space_charge.at("alphaCoeff").get<double>();
             }
@@ -1819,6 +1899,16 @@ void SimulationParameters::setDefaultValues() {
     MG_COARSE_RELAXATION = 1.7;
     MG_COARSE_MAX_ITERATIONS = 10000U;
     MG_LOCAL_PLASMA_MAX_ITERATIONS = 1U;
+    SOLVER_SCHEDULE_ENABLED = 0U;
+    SOLVER_SCHEDULE_EARLY_EPS = 1.0e-3;
+    SOLVER_SCHEDULE_EARLY_NEWTON_EPS = 1.0e-2;
+    SOLVER_SCHEDULE_TIGHTEN_LAST = 5U;
+    DAMP_FIRST_DEPOSIT = 0U;
+    PLASMA_MODEL_FROM_FIRST_ITERATION = 0U;
+    FORCED_POT_ENABLED = 0U;
+    FORCED_POT_VOLTS = 0.0;
+    FORCED_POT_MAX_Z = -1.0;
+    FORCED_POT_HALF_WIDTH = 0.010;
 
     EXT_GAP = 0.006;
     DOMAIN_X_SIZE = -1.0;

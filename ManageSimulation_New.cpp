@@ -23,24 +23,42 @@
 #include "CallbackThreading.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 using namespace std;
 
+// Selects the upstream volume *outside* the beamlet, which set_forced_potential_volume
+// then pins to a fixed potential. The nsimp plasma model adds a uniform positive
+// compensating charge rho_h at every vacuum node; inside the beamlet the traced negative
+// space charge cancels it, outside it nothing does, so the gap between the z-min plane and
+// the PG floats to a few volts (~5 V at r >= 10 mm in Single_beamlet-1). The half-width was
+// hardcoded at 10 mm; it is a parameter now so the box can be matched to the aperture
+// pitch of a multi-beamlet lattice.
 class ForcedPot : public CallbackFunctorB_V {
     public:
-        explicit ForcedPot( double zmax )
-            : _zmax( zmax ) {}
+        ForcedPot( double zmax, double half_width )
+            : _zmax( zmax ), _half_width( half_width ) {}
         ~ForcedPot() {}
 
         virtual bool operator()( const Vec3D &x ) const {
-            // return( x[2] < 0.2e-3 && x[0]*x[0]+x[1]*x[1] > 7e-3*7e-3 );
-            return( x[2] < _zmax && (abs(x[0])>0.01 || abs(x[1])>0.01) );
-            // return( x[2] < 7e-3 );
+            if( x[2] >= _zmax )
+                return( false );
+            // A half-width of zero or less pins the WHOLE upstream slab, not just the
+            // volume outside the beamlet. A constant potential has zero gradient, so with
+            // bfield suppression also active the drift region becomes force-free and the
+            // particles cross it in straight lines - which is what should happen inside a
+            // quasi-neutral plasma, where the ions are not yet a beam. The meniscus forms
+            // further downstream (z ~ 6 mm in Single_beamlet-1), so it is left untouched
+            // as long as _zmax stops at the PG.
+            if( _half_width <= 0.0 )
+                return( true );
+            return( fabs(x[0]) > _half_width || fabs(x[1]) > _half_width );
         }
 
     private:
         double _zmax;
+        double _half_width;
 };
 
 ManageSimulation::ManageSimulation(const std::string& scan_name, const std::string& foldername) {
@@ -236,7 +254,8 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
     
     const double initial_plasma_max_z = parameters->getInitialPlasmaMaxZ();
     InitialPlasma initp( AXIS_Z, initial_plasma_max_z );
-    ForcedPot force( initial_plasma_max_z );
+    ForcedPot force( parameters->getForcedPotentialMaxZ(),
+                     parameters->getForcedPotentialHalfWidth() );
 
     if (solver_type == 0) {
         logfile << "Using BiCGSTAB solver... " << flush;
@@ -286,7 +305,18 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
         // mg_solver->set_forced_potential_volume( 0.0, &force );
         solver = mg_solver;
     }
-    
+
+    // Opt-in, off by default. set_forced_potential_volume survives the reset_problem() that
+    // set_nsimp_plasma does later, so installing it once here covers every iteration. Both
+    // solver types inherit it from EpotSolver, hence the single call on the base pointer.
+    if (parameters->getForcedPotentialEnabled()) {
+        ibsimu.message(1) << " Forcing upstream volume outside the beamlet to "
+                          << parameters->getForcedPotentialVolts() << " V: z < "
+                          << parameters->getForcedPotentialMaxZ() << " m and |x| or |y| > "
+                          << parameters->getForcedPotentialHalfWidth() << " m.\n";
+        solver->set_forced_potential_volume(parameters->getForcedPotentialVolts(), &force);
+    }
+
     if (debug) logfile << "Done!" << endl << flush;
 
     // solver->set_gnewton( true ); // enabled by default in BiCGSTAB, not present for MG solver
@@ -358,9 +388,28 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             // Recreate particle database if needed
             particleManager->defineParticleDatabase(*geometry, *parameters);
             pdb = particleManager->getParticles();
+
+            // The suppression functor lives on the database, and this is a brand-new one:
+            // the copy configured before the loop was deleted by setParticles(). Without
+            // re-attaching it here, every database that is actually traced runs with a NULL
+            // functor, so the magnetic field is applied at full strength inside the plasma
+            // where it must be switched off. Not even iteration 1 escaped it, because the
+            // database it traces is created at the top of this loop.
+            pdb->set_bfield_suppression( &psup );
         }
 
-        if (i == 1) {
+        // Iteration at which the nonlinear plasma model replaces the crude initial-plasma
+        // starting model. Historically the second one (i == 1), which leaves the FIRST trace
+        // running in a pure vacuum field: nothing limits the emitted current, so it
+        // overshoots the perveance limit badly (-293 mA at the extraction grid against -180
+        // converged on Multi_beamlet-2) and that overshoot is what the first nonlinear solve
+        // then has to digest. Installing it at i == 0 makes the very first trace
+        // perveance-limited instead. rho_h is computed before the loop, so nothing it needs
+        // is missing that early. Default keeps the historical iteration.
+        const uint plasma_model_iteration =
+            parameters->getPlasmaModelFromFirstIteration() ? 0U : 1U;
+
+        if (i == plasma_model_iteration) {
             // Set up plasma conditions for positive ions
             if (meniscus_type == 1U) {
                 ibsimu.message(1) << " Setting meniscus shield model in solver.\n";
@@ -393,19 +442,69 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             // std::cin >> xxx;
         }
 
-        // if (parameters->getSplitDomain() == 0) {
-        //     if (i < n_iterations/3) {
-        //         if (solver_type == 0) {
-        //             bicgstab_solver->set_eps(0.001);
-        //             bicgstab_solver->set_newton_eps(0.1);
-        //             solver->set_eps(0.001);
-        //             solver->set_newton_eps(0.1);                    
-        //         }
-        //     }
-        //     else {
-        //         // continue with default settings
-        //     }
-        // }
+        // Poisson tolerance schedule.
+        //
+        // The outer loop is a Picard iteration: solve for the current space charge, retrace,
+        // deposit a new charge density, relax, repeat. Every intermediate potential is
+        // therefore thrown away, so solving it to the authored tolerance is wasted work --
+        // only the trailing iterations, which set the fixed point the diagnostics and the
+        // field exports are taken from, have to be tight.
+        //
+        // Measured on Multi_beamlet-2 (94 M dof, nsimp plasma): the first iteration is
+        // linear and costs 160 BiCGSTAB iterations, while every nonlinear iteration after it
+        // runs the Newton loop to its cap and costs ~2200. The cap is reached every time --
+        // the solver prints "Maximum number of Newton-Raphson iterations" on each -- so the
+        // full price is paid for a solve that never reaches newtonEps anyway. Loosening the
+        // Newton tolerance early lets it converge in a few steps instead.
+        //
+        // Three invariants keep this from changing any answer:
+        //   - disabled by default, so an untouched case runs exactly as before;
+        //   - the last getSolverScheduleTightenLastIterations() iterations always restore
+        //     the authored tolerances, and that count is clamped to at least one;
+        //   - the early tolerances are clamped so they can only ever be looser than the
+        //     authored ones, never tighter.
+        //
+        // set_eps/set_newton_eps are not on the EpotSolver base class, so this dispatches on
+        // the concrete solver. Only BiCGSTAB has a Newton tolerance; the multigrid solver's
+        // nearest equivalent is its cycle tolerance.
+        if (parameters->getSolverScheduleEnabled()) {
+            const uint tighten_last = parameters->getSolverScheduleTightenLastIterations();
+            const bool tight = (i + tighten_last >= n_iterations);
+
+            if (solver_type == 0 && bicgstab_solver != nullptr) {
+                const double eps = tight ? parameters->getBiCGSTABEps()
+                                         : parameters->getSolverScheduleEarlyEps();
+                const double newton_eps =
+                    tight ? parameters->getBiCGSTABNewtonEps()
+                          : parameters->getSolverScheduleEarlyNewtonEps();
+                bicgstab_solver->set_eps(eps);
+                bicgstab_solver->set_newton_eps(newton_eps);
+                ibsimu.message(1) << "Iteration " << i+1 << "/" << n_iterations
+                                  << ": solver tolerance " << (tight ? "tight" : "loose")
+                                  << " (eps = " << eps << ", newtonEps = " << newton_eps
+                                  << ")" << endl;
+                logfile << " Tolerance schedule: iteration " << i+1 << " "
+                        << (tight ? "tight" : "loose") << ", eps = " << eps
+                        << ", newtonEps = " << newton_eps << "\n" << flush;
+            } else if (solver_type == 1 && mg_solver != nullptr) {
+                // Only mgeps, the multigrid CYCLE tolerance that createSolver sets from
+                // run.solver.multigrid.mgTolerance. Deliberately NOT set_eps(): on this
+                // solver that is the coarsest-level SOR tolerance, a different quantity with
+                // a 1e-10 default that the run setup never touches. Driving it from the
+                // BiCGSTAB residual tolerance, as an earlier version of this block did,
+                // loosened the coarse solve by six orders of magnitude -- and did so on the
+                // "tight" iterations that are supposed to restore authored accuracy.
+                const double mgeps = tight ? parameters->getMGTolerance()
+                                           : parameters->getSolverScheduleEarlyMGTolerance();
+                mg_solver->set_mgeps(mgeps);
+                ibsimu.message(1) << "Iteration " << i+1 << "/" << n_iterations
+                                  << ": solver tolerance " << (tight ? "tight" : "loose")
+                                  << " (mgTolerance = " << mgeps << ")" << endl;
+                logfile << " Tolerance schedule: iteration " << i+1 << " "
+                        << (tight ? "tight" : "loose") << ", mgTolerance = " << mgeps
+                        << "\n" << flush;
+            }
+        }
 
         ibsimu.message(1) << "Iteration " << i+1 << "/" << n_iterations << ": solving Poisson..." << endl;
         solver->solve(*epot, scharge_ave);
@@ -448,8 +547,11 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             if (thcstr == nullptr) {
                 static double mass = parameters->getMIons();
                 string density_profile = parameters->getStrippingDensityProfile();
+                // Same threshold as the secondaries callback below: iterations 1..N-1 and
+                // iteration N must gate stripping identically.
                 thcstr = new THCallback_strip(debugprint, pdb, mass, periodicity_empty,
-                                             cross_section_processes, density_profile);
+                                             cross_section_processes, density_profile,
+                                             parameters->getStrippingMinimumZ());
             }
             if (thcsec == nullptr) {
                 static double mass = parameters->getMIons();
@@ -597,7 +699,15 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
 
         // Space charge averaging: scharge_ave = (scharge_old + alpha*scharge_new) / (1+alpha)
         // scharge is NOT modified in-place so the saved file contains the true last-iteration scharge.
-        if (i == 0) {
+        //
+        // The i == 0 special case hands the first deposit over at FULL weight. That deposit
+        // is the least physical one in the run -- the first solve has no space charge, so
+        // emission is not perveance-limited -- and giving it to the first nonlinear solve
+        // undamped is what empties the accelerator on iteration two in every run. Damping it
+        // routes it through the same relaxation as every other deposit; with scharge_ave
+        // still zero that weights it alpha/(1+alpha) rather than 1. Off by default, and it
+        // moves the path to the fixed point, not the fixed point.
+        if (i == 0 && !parameters->getDampFirstDeposit()) {
             scharge_ave = *scharge;
         } else {
             double coef = parameters->getAlphaCoeff();
@@ -927,7 +1037,8 @@ bool ManageSimulation::trace_particles_with_loaded_fields(bool use_stripping) {
                 parameters->getCrossSectionProcesses();
             
             thcstr = new THCallback_strip(false, pdb, mass, periodicity_empty,
-                                          cross_section_processes, density_profile);
+                                          cross_section_processes, density_profile,
+                                          parameters->getStrippingMinimumZ());
             
             // if (parameters->getIncludeStripping() > 1) {
             if (true) { // Always create secondaries callback for tracing if stripping is enabled

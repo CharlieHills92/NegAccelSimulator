@@ -58,6 +58,12 @@ DEPS = $(OBJECTS:.o=.d)
 
 .PHONY: all clean distclean bootstrap-ibsimu test test_grid_power test_mtf_grid_power test_load_and_trace guard-env
 
+# GNU make takes the first explicit rule in the file as the default goal, and guard-env is
+# declared before all:. Plain `make` therefore ran only the environment check, printed
+# nothing and exited 0 without building anything. Stated explicitly rather than by
+# reordering, so the rules stay where their authors put them.
+.DEFAULT_GOAL := all
+
 guard-env:
 	@if [ "$${NEGACCEL_ENV_READY}" != "1" ]; then \
 		echo "Build environment not initialized."; \
@@ -131,6 +137,14 @@ test_mtf_grid_power: $(TEST_OBJECTS) test_mtf_grid_power.o
 # Test for loading and tracing particles with secondary generation
 test_load_and_trace: $(TEST_OBJECTS) test_load_and_trace.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+# Species classification must stay isotope-aware, or a deuterium run silently
+# misreads every cross section. Depends on funct.cpp alone, so unlike the targets
+# above it neither links IBSimu nor needs a case to run against: it builds and
+# runs in about a second, and runs itself as part of being built.
+test_species_isotope: test_species_isotope.cpp funct.cpp
+	$(CXX) $(CXXFLAGS) -o $@ $^
+	./$@
 
 # Help target
 help:

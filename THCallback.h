@@ -17,8 +17,15 @@
 using namespace std;
 
 // Add safety constants
-#define MAX_GENERATION_DEPTH 5
-#define MAX_PARTICLE_COUNT 10000000
+#define MAX_GENERATION_DEPTH 4
+// Total population ceiling, primaries included: once it is reached the callbacks stop
+// creating secondaries, so a run that hits it is silently missing stripping and surface
+// products. Must stay equal to the copy in THCallback_surf_EAMCC.h, because
+// ManageSimulation_New.cpp includes both headers and neither guards the macro: a mismatch
+// gives the gas and surface callbacks different ceilings without any warning.
+// For scale, the 5x1 MITICA case (5 beamlets, 500k primaries each) generated 3.6M
+// particles in total, so 20M is roughly 5x headroom.
+#define MAX_PARTICLE_COUNT 20000000
 #define MAX_SECONDARY_PARTICLES_PER_PASS 1000000
 #define MIN_VELOCITY_THRESHOLD 1e3
 #define MAX_VELOCITY_SCALE SPEED_C
@@ -158,6 +165,49 @@ inline double child_particle_current(
     return sign*parent_current*static_cast<double>(product.count);
 }
 
+/*! \brief Factor to divide a projectile's energy by before reading a .cross table.
+ *
+ *  THE DIVISOR IS THE ISOTOPE FACTOR, NOT THE PROJECTILE MASS. This is the one thing
+ *  to get right here, and the two look identical for the atomic species, so the
+ *  reasoning is worth writing out.
+ *
+ *  Every .cross table in Cross-sections/ is indexed by the LAB ENERGY OF ITS OWN
+ *  PROJECTILE -- the H2+ tables are in H2+ energy, not in hydrogen-equivalent energy.
+ *  A deuterium run reuses those same hydrogen tables by reinterpreting each species as
+ *  its deuterated counterpart:
+ *
+ *      H -> D,  H+ -> D+,  H- -> D-,  H2 -> D2,  H2+ -> D2+,  H3+ -> D3+
+ *
+ *  Each substitution doubles the mass (1->2, 2->4, 3->6), so the D species always
+ *  weighs ION_MASS times the H species it stands in for. Velocity equivalence then
+ *  says a D-family projectile at lab energy E matches its H-family counterpart at
+ *  E/ION_MASS, and that single factor is correct for EVERY heavy projectile, atomic
+ *  and molecular alike. Passing ION_MASS -- not particle->m() -- is therefore right.
+ *
+ *  Contrast THCallback_surf_EAMCC's RN/RE/eta_ion, which divide by the absolute
+ *  projectile mass in u. That is not an inconsistency: those fits are tabulated for
+ *  ATOMIC HYDROGEN only, so every projectile has to be mapped back onto an H atom,
+ *  whereas here each species already has a table of its own. Different table
+ *  conventions, hence different divisors. Do not "harmonise" the two.
+ *
+ *  The one projectile that breaks the pattern is the ELECTRON. An electron is not a
+ *  hydrogen isotope: e- + H2 becomes e- + D2, the projectile is unchanged, and the
+ *  isotope factor is 1. The e_H2_dis / e_H2_disatt / e_H2_dision tables are indexed by
+ *  the electron's own energy in eV, so ION_MASS must not touch them.
+ *
+ *  That was invisible for hydrogen, where ION_MASS is 1 and the division is an exact
+ *  no-op, and would have surfaced only on the first deuterium run (ION_MASS = 2) as
+ *  every electron-impact reaction being read at half the electron's real energy. Their
+ *  thresholds sit at 11-22 eV, so it would not merely rescale a smooth curve: it moves
+ *  reactions across their own threshold and switches them on or off.
+ *
+ *  The per-process scaleEnergyByIonMass flag remains the escape hatch for any future
+ *  table that is supplied already in hydrogen-equivalent energy.
+ */
+inline double cross_section_energy_scale_u(particle_kind projectile_kind, double ion_mass_u) {
+    return projectile_kind == PARTICLE_E ? 1.0 : ion_mass_u;
+}
+
 } // namespace thcallback_detail
 
 class THCallback_test : public TrajectoryHandlerCallback {
@@ -196,7 +246,18 @@ private:
     vector<double> _periodicity;
     bool _periodic;
     vector<thcallback_detail::GenericCrossSectionProcess> _processes;
-    
+
+    /*! \brief Axial threshold below which no gas collision is applied, in m.
+     *
+     *  The same SimulationParameters::getStrippingMinimumZ() value that
+     *  THCallback_secondaries stores as _secondary_z_min. This callback runs iterations
+     *  1..N-1 and that one runs iteration N, so the two must gate identically or the
+     *  space-charge solution converges under different physics than the final pass that
+     *  produces the reported results. It used to be a hardcoded 0.007 here, which ignored
+     *  the configured value outright and differed from the default by one mesh cell.
+     */
+    double _strip_z_min;
+
     int _counter;
 
     void handleConfiguredProcesses( ParticleBase *particle,
@@ -215,7 +276,9 @@ private:
                 continue;
             }
 
-            double sigma = evaluate_cross_section_process( process.process_id, energy, _mass );
+            double sigma = evaluate_cross_section_process(
+                process.process_id, energy,
+                thcallback_detail::cross_section_energy_scale_u( projectile_kind, _mass ) );
             if( std::isfinite(sigma) && sigma > 0.0 ) {
                 sigma_total += sigma;
             }
@@ -235,38 +298,46 @@ private:
 public:
 
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
-                      const std::string& density_filename )
+                      const std::string& density_filename, double strip_z_min )
         : THCallback_strip( debugprint,
                             pdb,
                             mass,
                             vector<double>(),
                             std::vector<SimulationParameters::CrossSectionProcessDefinition>(),
-                            density_filename ) {}
+                            density_filename,
+                            strip_z_min ) {}
 
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
                       const std::vector<SimulationParameters::CrossSectionProcessDefinition>& processes,
-                      const std::string& density_filename )
-        : THCallback_strip( debugprint, pdb, mass, vector<double>(), processes, density_filename ) {}
+                      const std::string& density_filename, double strip_z_min )
+        : THCallback_strip( debugprint, pdb, mass, vector<double>(), processes,
+                            density_filename, strip_z_min ) {}
 
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
-                      const vector<double>& periodicity, const std::string& density_filename )
+                      const vector<double>& periodicity, const std::string& density_filename,
+                      double strip_z_min )
         : THCallback_strip( debugprint,
                             pdb,
                             mass,
                             periodicity,
                             std::vector<SimulationParameters::CrossSectionProcessDefinition>(),
-                            density_filename ) {}
+                            density_filename,
+                            strip_z_min ) {}
 
+    // strip_z_min has no default on purpose: a default would let a caller silently fall
+    // back to a threshold the configuration never asked for, which is the bug this
+    // parameter exists to remove.
     THCallback_strip( bool debugprint, ParticleDataBase3D* pdb, double& mass,
                       const vector<double>& periodicity,
                       const std::vector<SimulationParameters::CrossSectionProcessDefinition>& processes,
-                      const std::string& density_filename ) {
+                      const std::string& density_filename, double strip_z_min ) {
         // Random numbers come from cbthread::rng(), a per-thread generator. See
         // CallbackThreading.h for why a shared ibsimu Random cannot be used once
         // iterate_trajectories() runs on more than one thread.
         _debugprint=debugprint;
         _pdb=pdb;
         _mass=mass;
+        _strip_z_min=strip_z_min;
         _periodicity=periodicity;
         _processes = thcallback_detail::build_generic_processes(processes);
         _periodic=false;
@@ -317,12 +388,16 @@ public:
         // double energy = 0.5*particle->m()*vel*vel/1.6e-19;
 		double energy = particle->m()*SPEED_C2*(1./sqrt(1.-(vel*vel)/(SPEED_C2))-1.)/CHARGE_E; // in eV
         // cout << "zLOC = " << (*pend)[5] << endl;
-        if ( (*pend)[5]>0.007 && (*pend)[6]>0  ) {
+        // Identical gate to THCallback_secondaries: same configured axial threshold, and
+        // "still moving" rather than "moving forward". Gas collisions do not care which way
+        // a particle travels, so the old (*pend)[6]>0 excluded backstreaming particles from
+        // stripping in iterations 1..N-1 while iteration N stripped them.
+        if ( (*pend)[5] > _strip_z_min && pend->speed() > 0.0 ) {
             if( !_processes.empty() ) {
                 if( particle->m() > 0.0 && energy >= 10.0 ) {
                     double zc=(*pcur)[5];
                     bool ciaone;
-                    double target_n=density_at_z( zc, 0.3, pos, dens, ciaone );
+                    double target_n=density_at_z( zc, pos, dens, ciaone );
                     double delta = sqrt( ((*pend)[1]-(*pcur)[1])*((*pend)[1]-(*pcur)[1])+((*pend)[3]-(*pcur)[3])*((*pend)[3]-(*pcur)[3])+((*pend)[5]-(*pcur)[5])*((*pend)[5]-(*pcur)[5]) );
                     handleConfiguredProcesses( particle, energy, target_n, delta );
                 }
@@ -517,7 +592,9 @@ private:
                 continue;
             }
 
-            double sigma = evaluate_cross_section_process( process.process_id, energy, _mass );
+            double sigma = evaluate_cross_section_process(
+                process.process_id, energy,
+                thcallback_detail::cross_section_energy_scale_u( projectile_kind, _mass ) );
             if( !std::isfinite(sigma) || sigma <= 0.0 ) {
                 continue;
             }
@@ -775,8 +852,15 @@ public:
             return;
         }
         
-        // Limit generation depth to prevent infinite chains
-        int generation = particle->gen();
+        // Limit generation depth to prevent infinite chains.
+        //
+        // Decode with %100 before comparing. Surface-generated particles carry
+        // gen + SURFACE_GENERATION_OFFSET (101), so testing the raw value put every one of
+        // them past any sane depth limit and no surface secondary could ever produce a gas
+        // secondary, whatever its real cascade depth. Since 101 == 1 (mod 100), the modulo
+        // counts total depth across any mix of volume and surface events.
+        // THCallback_surf_EAMCC.h does the same decode, for the same reason.
+        int generation = particle->gen() % 100;
         if (generation >= MAX_GENERATION_DEPTH) {
             if (debug) {
                 warnOnce(_generation_limit_warned,
@@ -798,7 +882,7 @@ public:
                 
         double zc=(*pcur)[5];
         bool ciaone = true;
-        double target_n=density_at_z( zc, 0.3, pos, dens, ciaone );
+        double target_n=density_at_z( zc, pos, dens, ciaone );
         
         // Validate target density
         if (!std::isfinite(target_n) || target_n < 0) {
@@ -828,7 +912,10 @@ public:
 		// Apply configured gas processes and optional periodic wrapping.
         if ( (*pend)[5] > _secondary_z_min && pend->speed() > 0.0 ) {
             if( !_processes.empty() ) {
-                if( energy >= 10.0 && abs(particle->gen()%100)<5 ) {
+                // Same depth limit as the secondary-creation guard above, via the macro
+                // rather than a literal: the two must move together, and a hardcoded 5 here
+                // would silently outlive any change to MAX_GENERATION_DEPTH.
+                if( energy >= 10.0 && abs(particle->gen()%100) < MAX_GENERATION_DEPTH ) {
                     handleConfiguredProcesses( particle, pcur, pend, energy, target_n, delta );
                 }
             }
