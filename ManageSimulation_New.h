@@ -26,10 +26,10 @@
 #include "DiagnosticsManager.h"
 #include "SurfaceEventLedger.h"
 
-// Surface-collision (EAMCC) trajectory-end callback. Only the definition in
+// Surface-collision trajectory-end callback. Only the definition in
 // ManageSimulation_New.cpp needs the complete type, so a forward declaration
-// keeps THCallback_surf_EAMCC.h out of every translation unit that includes us.
-class THCallback_surf_EAMCC;
+// keeps SurfaceInteractionCallback.h out of every translation unit that includes us.
+class SurfaceInteractionCallback;
 
 /**
  * @brief One (species, generation) cell of a surface's power/current breakdown.
@@ -114,7 +114,7 @@ private:
     // both of which are destroyed and recreated by every create_geometry()/define_pdb()
     // pass (the JEXT current-matching loop calls run_simulation up to 5 times). Owning
     // it here and rebuilding it per run_simulation() call keeps those references valid.
-    std::unique_ptr<THCallback_surf_EAMCC> surfaceCollisionCallback;
+    std::unique_ptr<SurfaceInteractionCallback> surfaceCollisionCallback;
 
     // Signed surface energy/charge balance filled by the callback above during the final
     // tracking pass, then read by DiagnosticsManager to form the net power and current.

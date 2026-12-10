@@ -45,6 +45,17 @@ private:
     std::string vtk_fold;
 
 public:
+    /*! \brief Create \a path and every missing parent, like mkdir -p.
+     *
+     *  Throws Error if a component cannot be created. Exposed because the VTK export in
+     *  ManageSimulation_New used to build a "mkdir -p " + path string and hand it to
+     *  system(): the path comes from outputs.vtk.directory in the case JSON, so it was
+     *  unquoted shell input -- a directory name containing a space created two directories,
+     *  and the return value was discarded. Directory creation belongs here, and there is no
+     *  reason for this program to start a shell at all.
+     */
+    static void ensureDirectory(const std::string& path);
+
     /**
      * @brief Constructor
      * @param foldername Base folder name for the simulation

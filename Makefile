@@ -56,7 +56,7 @@ OBJECTS = $(SOURCES:%.cpp=$(BUILD_DIR)/%.o)
 # Dependency files
 DEPS = $(OBJECTS:.o=.d)
 
-.PHONY: all clean distclean bootstrap-ibsimu test test_grid_power test_mtf_grid_power test_load_and_trace guard-env
+.PHONY: all clean distclean bootstrap-ibsimu test guard-env
 
 # GNU make takes the first explicit rule in the file as the default goal, and guard-env is
 # declared before all:. Plain `make` therefore ran only the environment check, printed
@@ -125,18 +125,10 @@ test: $(EXECUTABLE)
 	@echo "Running basic test..."
 	./$(EXECUTABLE)
 
-# Test for grid power analysis
-TEST_OBJECTS = $(filter-out $(BUILD_DIR)/main.o, $(OBJECTS))
-test_grid_power: $(TEST_OBJECTS) test_grid_power.o
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
-
-# Test for MTF grid power analysis
-test_mtf_grid_power: $(TEST_OBJECTS) test_mtf_grid_power.o
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
-
-# Test for loading and tracing particles with secondary generation
-test_load_and_trace: $(TEST_OBJECTS) test_load_and_trace.o
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+# test_grid_power, test_mtf_grid_power and test_load_and_trace were declared here and in
+# help, but none of their sources (test_grid_power.cpp and friends) is in the repository,
+# so every one of them failed with "No rule to make target". Removed rather than left as
+# advertised targets that cannot build. Restore them together with their sources.
 
 # Species classification must stay isotope-aware, or a deuterium run silently
 # misreads every cross section. Depends on funct.cpp alone, so unlike the targets
@@ -155,6 +147,5 @@ help:
 	@echo "  clean       - Remove object and dependency files"
 	@echo "  distclean   - Remove all generated files, including libibsimu_patched"
 	@echo "  test        - Build and run basic test"
-	@echo "  test_grid_power - Build and run grid power analysis test"
-	@echo "  test_load_and_trace - Build and run field loading and particle tracing test"
+	@echo "  test_species_isotope - Build and run the species-classification regression test"
 	@echo "  help        - Show this help message"

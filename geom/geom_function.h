@@ -257,14 +257,33 @@ inline bool createGrid(
     if (z < z_profile.front() || z > z_profile.back()) return false;  // Outside the profile range in the z-direction
     if (abs(x)>N_aperture_x*aperture_xdist/2+0.001 || abs(y)>N_aperture_y*aperture_ydist/2+0.001) return true; // Outside the profile range in the  x or y direction, so it is inside the solid
 
-    // int additionX = (N_aperture_x+1) % 2;
-    // int additionY = (N_aperture_y+1) % 2;
-    int additionX=0;
-    int additionY=0;
+    // Optional half-pitch shift, so that an even row/column count could straddle the axis
+    // instead of keeping an aperture on it.
+    //
+    // BOTH MUST STAY ZERO. The commented-out (N_aperture_x+1) % 2 form is not a pending
+    // improvement; reinstating it breaks the lattice. The fold below puts an aperture at
+    // every WHOLE multiple of the pitch, and the beam side places beamlets on exactly those
+    // nodes -- axis_node_indices() in tools/negaccel_app/workflow/domains/beamlets.py
+    // returns whole indices for even counts as well as odd, floor-centring an even group
+    // rather than splitting it about the origin. Adding half a pitch here, and only here,
+    // moves the metal while leaving the beam where it was: every beamlet of an even-count
+    // lattice would then be aimed midway between two apertures, i.e. at the grid. Nothing
+    // would report it -- the case still materialises and the solver still runs.
+    //
+    // test_beamlet_lattice_regression.py pins the agreement from the Python side
+    // (test_every_node_is_a_whole_multiple_of_the_pitch,
+    //  test_even_count_is_floor_centred_not_straddling).
+    //
+    // They are double rather than int for the same reason: with int operands "additionX/2"
+    // is integer division, so a 1 would silently evaluate to 0 and hide the change instead
+    // of making it. If the straddled lattice is ever genuinely wanted, the beam side has to
+    // move with it.
+    const double additionX = 0.0;   // do not set from (N_aperture_x+1) % 2
+    const double additionY = 0.0;   // do not set from (N_aperture_y+1) % 2
 
     if (abs(x)<N_aperture_x*aperture_xdist/2 && abs(y)<N_aperture_y*aperture_ydist/2) {
-        x = x-(round(x/aperture_xdist)+additionX/2)*aperture_xdist;
-        y = y-(round(y/aperture_ydist)+additionY/2)*aperture_ydist;
+        x = x-(round(x/aperture_xdist)+additionX/2.0)*aperture_xdist;
+        y = y-(round(y/aperture_ydist)+additionY/2.0)*aperture_ydist;
     }
 
     double r = sqrt(x*x+y*y);

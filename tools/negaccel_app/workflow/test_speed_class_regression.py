@@ -1,5 +1,6 @@
 import copy
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -78,18 +79,45 @@ class SpeedClassRegressionTest(unittest.TestCase):
 
         self.assertIn("speedClass", str(ctx.exception))
 
-    def test_magnetic_field_directory_is_resolved_into_runtime_file_path(self) -> None:
+    def test_constant_magnetic_field_survives_materialization(self) -> None:
         runtime = authored_to_runtime_case(self._base_case())
 
         magnetic = runtime["externalMagneticField"]
         self.assertTrue(magnetic["enabled"])
-        self.assertEqual("Bfield_MTF/EXTfield.fld", magnetic["fields"][0]["filePath"])
+        self.assertEqual("constant", magnetic["fields"][0]["sourceType"])
+        self.assertNotIn("directory", magnetic)
+
+    # The two file-backed cases build their own .fld in a temporary directory rather than
+    # leaning on one shipped in the repository. The example case now carries a constant
+    # field, and a field map large enough to be realistic is exactly the kind of binary
+    # this repository does not track -- but the directory/filePath resolution still needs
+    # covering, so the fixture is created and thrown away here.
+    def _file_backed_case(self, directory: str, file_name: str) -> dict:
+        case = self._base_case()
+        case["magneticField"]["directory"] = directory
+        case["magneticField"]["fields"] = [{
+            "name": "external",
+            "sourceType": "file",
+            "scale": 1.0,
+            "filePath": file_name,
+        }]
+        return case
+
+    def test_magnetic_field_directory_is_resolved_into_runtime_file_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            field_file = Path(tmp) / "EXTfield.fld"
+            field_file.write_text("0 0 0 0 0 0\n", encoding="utf-8")
+
+            runtime = authored_to_runtime_case(self._file_backed_case(tmp, "EXTfield.fld"))
+
+        magnetic = runtime["externalMagneticField"]
+        self.assertTrue(magnetic["enabled"])
+        # directory + filePath are folded into a single resolved path on the runtime side.
+        self.assertEqual(field_file.as_posix(), magnetic["fields"][0]["filePath"])
         self.assertNotIn("directory", magnetic)
 
     def test_missing_magnetic_field_file_is_rejected(self) -> None:
-        case = self._base_case()
-        case["magneticField"]["directory"] = "does-not-exist"
-        case["magneticField"]["fields"][0]["filePath"] = "missing.fld"
+        case = self._file_backed_case("does-not-exist", "missing.fld")
 
         with self.assertRaises(WorkflowError) as ctx:
             authored_to_runtime_case(case)

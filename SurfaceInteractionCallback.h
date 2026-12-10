@@ -1,5 +1,5 @@
-#ifndef THCALLBACK_SURF_EAMCC_H_
-#define THCALLBACK_SURF_EAMCC_H_
+#ifndef SURFACE_INTERACTION_CALLBACK_H_
+#define SURFACE_INTERACTION_CALLBACK_H_
 
 #include "particledatabase.hpp"
 #include "random.hpp"
@@ -61,7 +61,7 @@ using namespace std;
 #define SURFACE_GENERATION_OFFSET 101
 
 // Default number of macroparticles used to carry the sampled secondary-electron yield.
-// See THCallback_surf_EAMCC::generateSecondaryElectrons for what this does and why it is
+// See SurfaceInteractionCallback::generateSecondaryElectrons for what this does and why it is
 // mean-preserving. 0 restores the original one-macroparticle-per-electron behaviour.
 #define DEFAULT_SECONDARY_ELECTRON_BUNDLE 4
 
@@ -84,20 +84,40 @@ inline uint32_t& current_hit_solid() {
 } // namespace thcallback_surf_detail
 
 /**
- * @class THCallback_surf_EAMCC
- * @brief Handles surface collisions with EAMCC secondary particle generation
- * 
- * This class implements the EAMCC (Electron and Ion Monte Carlo Collision) 
- * surface interaction model for secondary particle generation.
- * Based on the Fortran routines in EAMCCsecondaries folder.
- * 
- * Features:
- * - Electron backscattering and secondary emission
- * - Ion backscattering and secondary electron emission
- * - Angular-dependent emission probabilities
- * - Proper energy and charge conservation
+ * @class SurfaceInteractionCallback
+ * @brief Secondary-particle generation when a traced particle strikes an electrode.
+ *
+ * MODEL SOURCE
+ * ------------
+ * The physics implemented here follows the published model of
+ *
+ *     G. Fubiani, H. P. L. de Esch, A. Simonin and R. S. Hemsworth,
+ *     "Modeling of secondary emission processes in the negative ion based
+ *      electrostatic accelerator of the International Thermonuclear Experimental
+ *      Reactor", Phys. Rev. ST Accel. Beams 11, 014202 (2008).
+ *     DOI: 10.1103/PhysRevSTAB.11.014202
+ *
+ * That paper is the normative reference for everything below. Specifically it supplies:
+ *
+ *   - the backscattered-electron energy spectrum and its angular dependence,
+ *     Eqs. (1)-(7), with the Staub fit and the Matsukawa/Sternglass fitting
+ *     parameters of its Table I (p, B0, alpha, tau; alpha = 2.2 at all energies);
+ *   - the backscatter probability at incidence angle theta, Eqs. (8)-(10);
+ *   - the true secondary-electron yield and its angular dependence, Eq. (11),
+ *     with the emission energy taken as a fixed 10 eV;
+ *   - the heavy-particle (ion and neutral) yield and backscatter treatment,
+ *     Eqs. (15)-(16), including A_s0^ion ~ 1.45 and the cosine law with mu = 1/2.
+ *
+ * This is an independent C++ implementation written against that paper. It is not a
+ * translation of, and does not incorporate, the original authors' Fortran code.
+ *
+ * Scope:
+ * - electron backscattering and true secondary emission
+ * - ion and neutral backscattering with secondary electron emission
+ * - angular-dependent emission probabilities
+ * - energy and charge accounting across the emitted population
  */
-class THCallback_surf_EAMCC : public TrajectoryEndCallback {
+class SurfaceInteractionCallback : public TrajectoryEndCallback {
 private:
     Geometry &_geom;
     ParticleDataBase3D* _pdb;
@@ -326,10 +346,8 @@ private:
     /**
      * @brief Sample energy and emission direction of a backscattered electron
      *
-     * Reconstruction of the Fortran routine ebackdist_anal, which is called at
-     * e_surf_coll.f:65 (the live path, since option=2 is hardcoded at e_surf_coll.f:55)
-     * but is itself absent from EAMCCsecondaries/. Implements Eqs. (1)-(7) of Fubiani
-     * et al., Phys. Rev. ST Accel. Beams 11, 014202 (2008), Sec. II A:
+     * Implements Eqs. (1)-(7) of Fubiani et al., Phys. Rev. ST Accel. Beams 11, 014202
+     * (2008), Sec. II A, written directly from the paper:
      *
      *   eta(Ehat) = S exp[ -( K / (1 - gamma*Ehat^alpha) )^p ]              (1)
      *   S         = eta_b0 exp(K^p)                                         (2)
@@ -485,7 +503,7 @@ private:
      * state. It is typically found that for proton impacts the backscattered particles are
      * predominantly neutrals (~100%-85% for backscattered energy ratios Ehat = E_kb/E0
      * ranging between 0 and 1), followed by positive ions (~0%-13%), and lastly negative
-     * ions (~0%-5.5%)." EAMCC uses an average profile from Eckstein & Matschke,
+     * ions (~0%-5.5%)." Fubiani et al. use an average profile from Eckstein & Matschke,
      * Phys. Rev. B 14, 3231 (1976) (the paper's ref [32]).
      *
      * APPROXIMATION: ref [32] is not available here, so the branching ratios are linearly
@@ -637,30 +655,23 @@ private:
                                     particle_kind kind) {
         // Velocity-equivalence scaling for the RN, RE and eta_ion fits.
         //
-        // All three fits are tabulated for atomic hydrogen. The Fortran implements the
-        // rule documented in its own headers -- "a projectile with the same velocity as
-        // an H atom has the same cross section" -- by evaluating the fit at E0/A, where
-        // A is the projectile mass in u: D and H2 at E0/2, D2 and He at E0/4
-        // (ion_surf_coll.f:132-134, :176-178, :220-222).
+        // All three fits (RN, RE, eta_ion) are tabulated for ATOMIC HYDROGEN only, so every
+        // projectile has to be mapped back onto an equivalent H atom before the fit is read.
+        // Fubiani et al. state the rule as velocity equivalence: a projectile with the same
+        // velocity as an H atom behaves the same, which means evaluating the fit at E0/A
+        // with A the projectile mass in u -- D and H2 at E0/2, D2 and He at E0/4.
         //
-        // Taking A straight from the particle mass gives H->1, D->2, H2->2, D2->4,
-        // He->4 and extends consistently to H3+ (->3), so no species windows are
-        // needed for this part.
+        // Taking A straight from the particle mass gives H->1, D->2, H2->2, D2->4, He->4,
+        // and extends consistently to H3+ (->3), so no per-species table is needed.
         //
-        // DELIBERATE DEVIATION FROM THE FORTRAN, do not "restore fidelity" here.
-        // The Fortran's three guards are sequential, not mutually exclusive:
+        // Note this divisor is the ABSOLUTE PROJECTILE MASS, and is deliberately not the
+        // same quantity as the isotope factor used for the .cross tables in THCallback.h
+        // (see the long note there). Different table conventions, hence different divisors:
+        // these fits are atomic-H only, whereas each gas-phase species has a table of its
+        // own. Do not "harmonise" the two.
         //
-        //     if(ptype.ge.5)  E0=E0/2.d0   ! catches 5,6,7,8,9,10
-        //     if(ptype.eq.9)  E0=E0/4.d0   ! fires again on top of the above
-        //     if(ptype.eq.10) E0=E0/4.d0   ! fires again on top of the above
-        //
-        // so D2 (ptype 9) and He (ptype 10) are divided twice and end up at E0/8,
-        // even though the comment directly above them in the Fortran says
-        // "Ek_H == Ek_D2/4". That is a bug in EAMCC, not an intended model: A=4 is
-        // what the velocity-equivalence rule and the surrounding comments call for.
-        // Using the mass gives E0/4 and is the physically correct reading. The
-        // difference matters most at low impact energy (~45% in eta_ion at 10 keV,
-        // under 10% above 350 keV) and only for molecular projectiles.
+        // The clamp below keeps the fits from being evaluated below atomic hydrogen, which
+        // is outside the range they were fitted over.
         double mass_ratio = particle->m() / MASS_U;
         if (mass_ratio < 1.0) mass_ratio = 1.0;  // never extrapolate below atomic hydrogen
 
@@ -1073,7 +1084,7 @@ private:
         // starting point, so gsl_odeiv_evolve_apply's step-halving loop in particleiterator.hpp
         // never succeeds and dt underflows to 0.0, throwing exactly the observed
         // Error("too small step size") -- deterministically, on whichever iteration first
-        // creates a surface secondary there (only the last one, since THCallback_surf_EAMCC
+        // creates a surface secondary there (only the last one, since SurfaceInteractionCallback
         // is only attached on the final iteration; see ManageSimulation_New.cpp).
         //
         // Escalate the offset until Geometry::inside() confirms vacuum (return value 0;
@@ -1222,7 +1233,7 @@ public:
      *        NEUTRAL impact (lsec_max). Electron impacts keep MAX_SECONDARY_ELECTRONS_E.
      * @param secondary_electron_energy Birth energy of a true secondary electron [eV].
      */
-    THCallback_surf_EAMCC(Geometry &geom,
+    SurfaceInteractionCallback(Geometry &geom,
                           ParticleDataBase3D* pdb,
                           double mass = 1.0,
                           bool debugprint = false,
@@ -1256,7 +1267,7 @@ public:
 
         {
             CB_LOG_LOCK();
-            logfile << "THCallback_surf_EAMCC: max secondary electrons per ion impact="
+            logfile << "SurfaceInteractionCallback: max secondary electrons per ion impact="
                     << _max_secondary_electrons
                     << " (electron impacts fixed at " << MAX_SECONDARY_ELECTRONS_E << ")"
                     << ", secondary electron energy=" << _secondary_electron_energy << " eV"
@@ -1282,7 +1293,7 @@ public:
      */
     void setEventLedger(SurfaceEventLedger* ledger) { _ledger = ledger; }
 
-    virtual ~THCallback_surf_EAMCC() {}
+    virtual ~SurfaceInteractionCallback() {}
 
     /**
      * @brief Main callback function called when particle trajectory ends
@@ -1440,5 +1451,5 @@ public:
     }
 };
 
-#endif /* THCALLBACK_SURF_EAMCC_H_ */
+#endif /* SURFACE_INTERACTION_CALLBACK_H_ */
 

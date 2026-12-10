@@ -2,8 +2,8 @@
 """Build a NegAccelSimulator filter-field (.fld) file from an axial Bx profile.
 
 Writes a field that is a pure function of z -- Bx(z), By = Bz = 0, uniform in x
-and y -- which is exactly the structure the shipped ``MITICA_FF.fld`` already
-has, so nothing is being simplified relative to it.
+and y -- which is the structure a filter field normally has, so nothing is simplified
+relative to a measured map of the same kind.
 
 WHY THE MESH IS COPIED FROM A REFERENCE FILE RATHER THAN CHOSEN
 ---------------------------------------------------------------
@@ -13,7 +13,7 @@ at run time rather than at write time:
 1. ``FieldManager`` sums the loaded fields with ``MeshVectorField::operator+=``,
    which throws "non-matching fields" unless the two meshes are identical in
    geometry mode, size, origin and step. A filter field on a finer grid than
-   MITICA_ADCM.fld will not load alongside it -- the run dies.
+   the other field maps of the run will not load alongside them -- the run dies.
 2. IBSimu's ASCII field reader derives ONE step h, from the first two records,
    and applies it to all three axes (meshvectorfield.cpp, the
    ``geom_mode, fout, xscale, fscale, filename`` constructor). The mesh is
@@ -34,11 +34,10 @@ of the written number -- it reports the worst deviation and will exit non-zero
 if it exceeds --tolerance. That is a statement about resampling, and it is the
 only part of the chain this script controls.
 
-It is NOT a statement about agreement with the published figure. The control
-points shipped in ``filter_field_profile_paper.csv`` are read off a printed plot
-by eye and carry roughly +/-0.8 mT in the plotted 20*Bx units: about 2 % at the
-minimum of the curve, about 6 % in the tail. No amount of interpolation improves
-that. To do better, replace the control points with real numbers and re-run.
+It is NOT a statement about agreement with whatever the control points were
+read from. A profile digitised by eye off a printed figure typically carries a
+few per cent, and no amount of interpolation improves that. To do better,
+replace the control points with measured numbers and re-run.
 
 Interpolation is PCHIP: it passes through every control point and, being
 monotone-preserving, cannot manufacture the overshoot a natural cubic spline
@@ -46,9 +45,9 @@ would produce on the steep descent through z = 0..10 mm.
 
 Run:
   python3 tools/make_filter_field.py \
-      --profile MITICIInput/BFields/filter_field_profile_paper.csv \
-      --reference MITICIInput/BFields/MITICA_ADCM.fld \
-      --out MITICIInput/BFields/MITICA_FF_paper.fld
+      --profile <axial-profile>.csv \
+      --reference <existing-field-map>.fld \
+      --out <filter-field>.fld
 """
 
 from __future__ import annotations
@@ -128,13 +127,16 @@ def reference_mesh(path: Path):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    here = Path(__file__).resolve().parent.parent
-    ap.add_argument("--profile", type=Path,
-                    default=here / "MITICIInput/BFields/filter_field_profile_paper.csv")
-    ap.add_argument("--reference", type=Path,
-                    default=here / "MITICIInput/BFields/MITICA_ADCM.fld")
-    ap.add_argument("--out", type=Path,
-                    default=here / "MITICIInput/BFields/MITICA_FF_paper.fld")
+    # No defaults: all three paths are required. They used to point at one particular
+    # machine's input directory, which is not tracked here, so a bare invocation failed
+    # with a FileNotFoundError traceback rather than telling the caller what to supply.
+    ap.add_argument("--profile", type=Path, required=True,
+                    help="CSV of axial control points (z, Bx) to resample")
+    ap.add_argument("--reference", type=Path, required=True,
+                    help="reference .fld whose mesh is copied exactly; see the note above "
+                         "on why the mesh cannot simply be chosen")
+    ap.add_argument("--out", type=Path, required=True,
+                    help=".fld file to write")
     ap.add_argument("--tolerance", type=float, default=0.01,
                     help="max allowed |written - control point| in %% (default 0.01)")
     ap.add_argument("--figure", action="store_true",
@@ -195,7 +197,7 @@ def main(argv=None) -> int:
           f"({np.abs(bz).max() * 1e3 * PLOT_FACTOR:.1f} mT as the figure plots it)")
 
     if a.figure:
-        draw_check(a.out, zp, bxp, zs, bz, a.reference.parent / "MITICA_FF.fld")
+        draw_check(a.out, zp, bxp, zs, bz, a.reference)
 
     if dev.max() > a.tolerance:
         print(f"\nFAIL: resampling deviation exceeds --tolerance {a.tolerance} %")
@@ -233,7 +235,7 @@ def draw_check(out, zp, bxp, zs, bz, existing):
     if existing.exists():
         ref = np.loadtxt(existing, max_rows=286, usecols=(2, 3))
         ax.plot(ref[:, 0], ref[:, 1] * 1e3 * PLOT_FACTOR, color=AQUA, lw=1.6,
-                ls=(0, (5, 3)), zorder=2, label="MITICA_FF.fld (what runs used so far)")
+                ls=(0, (5, 3)), zorder=2, label="reference field map")
 
     ax.axhline(0, color=INK2, lw=0.9, zorder=1)
     ax.set_xlabel("z  [mm]", color=INK2)

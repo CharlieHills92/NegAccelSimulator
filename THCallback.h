@@ -20,7 +20,7 @@ using namespace std;
 #define MAX_GENERATION_DEPTH 4
 // Total population ceiling, primaries included: once it is reached the callbacks stop
 // creating secondaries, so a run that hits it is silently missing stripping and surface
-// products. Must stay equal to the copy in THCallback_surf_EAMCC.h, because
+// products. Must stay equal to the copy in SurfaceInteractionCallback.h, because
 // ManageSimulation_New.cpp includes both headers and neither guards the macro: a mismatch
 // gives the gas and surface callbacks different ceilings without any warning.
 // For scale, the 5x1 MITICA case (5 beamlets, 500k primaries each) generated 3.6M
@@ -184,7 +184,7 @@ inline double child_particle_current(
  *  E/ION_MASS, and that single factor is correct for EVERY heavy projectile, atomic
  *  and molecular alike. Passing ION_MASS -- not particle->m() -- is therefore right.
  *
- *  Contrast THCallback_surf_EAMCC's RN/RE/eta_ion, which divide by the absolute
+ *  Contrast SurfaceInteractionCallback's RN/RE/eta_ion, which divide by the absolute
  *  projectile mass in u. That is not an inconsistency: those fits are tabulated for
  *  ATOMIC HYDROGEN only, so every projectile has to be mapped back onto an H atom,
  *  whereas here each species already has a table of its own. Different table
@@ -859,7 +859,7 @@ public:
         // them past any sane depth limit and no surface secondary could ever produce a gas
         // secondary, whatever its real cascade depth. Since 101 == 1 (mod 100), the modulo
         // counts total depth across any mix of volume and surface events.
-        // THCallback_surf_EAMCC.h does the same decode, for the same reason.
+        // SurfaceInteractionCallback.h does the same decode, for the same reason.
         int generation = particle->gen() % 100;
         if (generation >= MAX_GENERATION_DEPTH) {
             if (debug) {

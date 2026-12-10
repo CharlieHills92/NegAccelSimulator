@@ -412,7 +412,7 @@ def write_scan_summary(
     lines.append("# ==== Per-grid power by deposition process [W] ====")
     lines.append("# intercept = direct beam interception (injected gen-0 particle onto the grid)")
     lines.append("# volume    = gas-phase secondaries (stripping/ionisation products)")
-    lines.append("# surface   = surface secondaries (EAMCC backscatter and secondary electrons)")
+    lines.append("# surface   = surface secondaries (backscatter and secondary electrons)")
     lines.append("# The three partition the gross load, so they sum to P_total exactly.")
     lines.append("# TOTAL is the sum over all grids and matches Pgrids above.")
     lines.append("#")

@@ -1,0 +1,126 @@
+{
+  "name": "MITICA_1ap",
+  "description": "MITICA single-aperture extractor/accelerator: plasma grid, extraction grid, four acceleration grids and grounded grid. Grid thickness 17 mm and acceleration gaps 88 mm as given in Section 1; aperture bores 14 mm at AG1 and AG2 and 16 mm at AG3, AG4 and GG, the reduction adopted to move stripped-electron and halo load off the last three grids. Aperture edges are filleted 1 mm on the upstream (cathodic) face and 2 mm on the downstream (anodic) face of each acceleration grid, and 1 mm / 1.7 mm on the EG, per Section 3. Reference operating point, expressed with the PG at 0 V rather than the physical -1 MV: PG 0, EG +9 kV, AG1 +200, AG2 +400, AG3 +600, AG4 +800, GG +1000 kV, at 293 A/m2 of D-.",
+  "source": "P. Agostinetti et al., Detailed design optimization of the MITICA negative ion accelerator in view of the ITER NBI, Nucl. Fusion 56 (2016) 016015. doi:10.1088/0029-5515/56/1/016015",
+  "meshSizeMeters": 0.001,
+  "exportGeometryVtk": true,
+  "domain": {
+    "xSizeMeters": 0.03,
+    "ySizeMeters": 0.03,
+    "zSizeMeters": 0.568,
+    "zStartMeters": 0.0
+  },
+  "solids": [
+    {
+      "name": "PG",
+      "kind": "solid",
+      "boundaryId": 7,
+      "zProfileMeters": [0.002233, 0.007, 0.0074, 0.0078, 0.009],
+      "rProfileMeters": [0.011, 0.007, 0.007, 0.0075, 0.008],
+      "aperturePattern": {
+        "layout": "rectangular-grid",
+        "countX": 1,
+        "countY": 1,
+        "pitchXMeters": 0.03,
+        "pitchYMeters": 0.03,
+        "outsidePatternIsSolid": true
+      }
+    },
+    {
+      "name": "EG",
+      "kind": "solid",
+      "boundaryId": 8,
+      "zProfileMeters": [0.015, 0.016, 0.021, 0.030604, 0.032],
+      "rProfileMeters": [0.0075, 0.0065, 0.0065, 0.008246, 0.009919],
+      "roundingRadiiMeters": [0.0, 0.001, 0.0, 0.0, 0.0017],
+      "aperturePattern": {
+        "layout": "rectangular-grid",
+        "countX": 1,
+        "countY": 1,
+        "pitchXMeters": 0.03,
+        "pitchYMeters": 0.03,
+        "outsidePatternIsSolid": true
+      }
+    },
+    {
+      "name": "AG1",
+      "kind": "solid",
+      "boundaryId": 9,
+      "zProfileMeters": [0.12, 0.121, 0.135, 0.137],
+      "rProfileMeters": [0.008, 0.007, 0.007, 0.009],
+      "roundingRadiiMeters": [0.0, 0.001, 0.0, 0.002],
+      "aperturePattern": {
+        "layout": "rectangular-grid",
+        "countX": 1,
+        "countY": 1,
+        "pitchXMeters": 0.03,
+        "pitchYMeters": 0.03,
+        "outsidePatternIsSolid": true
+      }
+    },
+    {
+      "name": "AG2",
+      "kind": "solid",
+      "boundaryId": 10,
+      "zProfileMeters": [0.225, 0.226, 0.24, 0.242],
+      "rProfileMeters": [0.008, 0.007, 0.007, 0.009],
+      "roundingRadiiMeters": [0.0, 0.001, 0.0, 0.002],
+      "aperturePattern": {
+        "layout": "rectangular-grid",
+        "countX": 1,
+        "countY": 1,
+        "pitchXMeters": 0.03,
+        "pitchYMeters": 0.03,
+        "outsidePatternIsSolid": true
+      }
+    },
+    {
+      "name": "AG3",
+      "kind": "solid",
+      "boundaryId": 11,
+      "zProfileMeters": [0.33, 0.331, 0.345, 0.347],
+      "rProfileMeters": [0.009, 0.008, 0.008, 0.01],
+      "roundingRadiiMeters": [0.0, 0.001, 0.0, 0.002],
+      "aperturePattern": {
+        "layout": "rectangular-grid",
+        "countX": 1,
+        "countY": 1,
+        "pitchXMeters": 0.03,
+        "pitchYMeters": 0.03,
+        "outsidePatternIsSolid": true
+      }
+    },
+    {
+      "name": "AG4",
+      "kind": "solid",
+      "boundaryId": 12,
+      "zProfileMeters": [0.435, 0.436, 0.45, 0.452],
+      "rProfileMeters": [0.009, 0.008, 0.008, 0.01],
+      "roundingRadiiMeters": [0.0, 0.001, 0.0, 0.002],
+      "aperturePattern": {
+        "layout": "rectangular-grid",
+        "countX": 1,
+        "countY": 1,
+        "pitchXMeters": 0.03,
+        "pitchYMeters": 0.03,
+        "outsidePatternIsSolid": true
+      }
+    },
+    {
+      "name": "GG",
+      "kind": "solid",
+      "boundaryId": 13,
+      "zProfileMeters": [0.54, 0.541, 0.556, 0.557],
+      "rProfileMeters": [0.009, 0.008, 0.008, 0.009],
+      "roundingRadiiMeters": [0.0, 0.001, 0.0, 0.001],
+      "aperturePattern": {
+        "layout": "rectangular-grid",
+        "countX": 1,
+        "countY": 1,
+        "pitchXMeters": 0.03,
+        "pitchYMeters": 0.03,
+        "outsidePatternIsSolid": true
+      }
+    }
+  ]
+}

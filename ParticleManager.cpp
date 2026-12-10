@@ -223,7 +223,11 @@ size_t ParticleManager::addBeamHalo(ParticleDataBase3D* pdb,
     // reported as an immediate collision and never enters the beam.
     const double standoff = 0.25 * params.getMeshSize();
 
-    std::mt19937_64 rng(20261005ULL);
+    // Seeded from the case, defaulting to the fixed value this used to hardcode. A fixed
+    // seed keeps a single run reproducible; the point of making it settable is that a scan
+    // or a repeat run can now draw a different halo realization instead of every case
+    // sharing one, which made repeated runs correlated rather than independent samples.
+    std::mt19937_64 rng(params.getBeamHaloRandomSeed());
     std::uniform_real_distribution<double> U(0.0, 1.0);
 
     // One halo per source, around that source's own axis. The plasma-grid chamfer is the
@@ -1190,8 +1194,7 @@ void ParticleManager::exportTrajectoriesToVTK(const string& filename, double ion
                 // Relativistic kinetic energy calculation
                 const double c = SPEED_C; // speed of light in m/s
                 double beta = v_mag / SPEED_C;
-                double beta2 = v_mag*v_mag / SPEED_C2;
-                double gamma = 1.0 / sqrt(1.0 - beta*beta);
+                double gamma = 1.0 / sqrt(1.0 - beta*beta);   // beta2 was computed here and never read
                 
                 // Relativistic kinetic energy: KE = (γ - 1)mc²
                 double kinetic_energy_J = (gamma - 1.0) * mass * c * c;

@@ -142,6 +142,10 @@ bool isLegacySummaryArtifact(const string& file_tag, const string& filename) {
 
 } // namespace
 
+void FileManager::ensureDirectory(const string& path) {
+    ensureDirectoryExists(path);
+}
+
 FileManager::FileManager(const string& foldername,
                          const string& summary_dir,
                          const string& plot_dir,
