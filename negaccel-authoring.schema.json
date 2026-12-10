@@ -1101,6 +1101,16 @@
         },
         "emitterExportZPositionMeters": {
           "type": "number"
+        },
+        "emitterExportFormat": {
+          "type": "string",
+          "enum": [
+            "text",
+            "binary",
+            "both"
+          ],
+          "default": "text",
+          "description": "How the exit-plane dump is written. \"text\" keeps the whitespace table the tools under tools/ parse. \"binary\" writes a .npy beside it instead: same nine columns as a structured float64 array, read with numpy.load and addressed by name, and exact where the text form rounds to ten significant digits. \"both\" writes each. Note the m and q columns are in u and in e, not kg and C."
         }
       }
     },

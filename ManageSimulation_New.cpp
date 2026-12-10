@@ -1227,7 +1227,16 @@ std::string ManageSimulation::save_emitter(const std::string& emitname, double z
         return std::string();
     }
 
-    return particleManager->saveEmitter(fileManager->getFileTag()+emitname, zloc, fileManager->getOutputSummaryFolder());
+    const std::string& configured = parameters->getDiagnosticEmitterExportFormat();
+    EmitterExportFormat format = EMITTER_EXPORT_TEXT;
+    if (configured == "binary") {
+        format = EMITTER_EXPORT_BINARY;
+    } else if (configured == "both") {
+        format = EMITTER_EXPORT_BOTH;
+    }
+
+    return particleManager->saveEmitter(fileManager->getFileTag()+emitname, zloc,
+                                        fileManager->getOutputSummaryFolder(), format);
 }
 
 void ManageSimulation::particles_end_location() {

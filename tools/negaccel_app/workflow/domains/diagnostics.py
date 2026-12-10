@@ -84,6 +84,16 @@ def build_diagnostics(authoring_diagnostics: dict[str, Any], geometry: dict[str,
         )
     else:
         planes["emitterExportZPositionMeters"] = float(derived_planes["emitterExportZPositionMeters"])
+    # Optional, and absent means "text": a case written before this existed must keep
+    # producing the file its readers expect.
+    if "emitterExportFormat" in planes:
+        fmt = planes.get("emitterExportFormat")
+        if fmt not in ("text", "binary", "both"):
+            raise WorkflowError(
+                "diagnostics.planes.emitterExportFormat must be text, binary or both, "
+                f"not {fmt!r}"
+            )
+        planes["emitterExportFormat"] = fmt
 
     species = _require_object(diagnostics.get("species"), "diagnostics.species")
     species["writePerSpeciesDiagnostics"] = _require_boolean(

@@ -855,6 +855,7 @@ SimulationParameters::SimulationParameters()
     DIAGNOSTIC_SAMPLE_Z_POSITIONS(),
     DIAGNOSTIC_SUMMARY_Z_POSITION(-1.0),
     DIAGNOSTIC_EMITTER_EXPORT_Z_POSITION(-1.0),
+    DIAGNOSTIC_EMITTER_EXPORT_FORMAT("text"),
     DIAGNOSTIC_TRANSMISSION_PLANE_Z_POSITION(-1.0),
     DIAGNOSTIC_APERTURE_RADIUS(7.0e-3),
     DIAGNOSTIC_WRITE_PER_SPECIES_DIAGNOSTICS(1U),
@@ -1552,6 +1553,15 @@ void SimulationParameters::parseJsonFile(const string& configFile) {
                 DIAGNOSTIC_EMITTER_EXPORT_Z_POSITION =
                     planes.at("emitterExportZPositionMeters").get<double>();
             }
+            if (planes.contains("emitterExportFormat")) {
+                const std::string format = planes.at("emitterExportFormat").get<std::string>();
+                if (format != "text" && format != "binary" && format != "both") {
+                    throw Error(ERROR_LOCATION,
+                                "diagnostics.planes.emitterExportFormat must be "
+                                "text, binary or both, not " + format);
+                }
+                DIAGNOSTIC_EMITTER_EXPORT_FORMAT = format;
+            }
         }
 
         if (hasObject(diagnostics, "species")) {
@@ -1955,6 +1965,7 @@ void SimulationParameters::setDefaultValues() {
     DIAGNOSTIC_SAMPLE_Z_POSITIONS.clear();
     DIAGNOSTIC_SUMMARY_Z_POSITION = -1.0;
     DIAGNOSTIC_EMITTER_EXPORT_Z_POSITION = -1.0;
+    DIAGNOSTIC_EMITTER_EXPORT_FORMAT = "text";
     DIAGNOSTIC_TRANSMISSION_PLANE_Z_POSITION = -1.0;
     DIAGNOSTIC_APERTURE_RADIUS = 7.0e-3;
     DIAGNOSTIC_WRITE_PER_SPECIES_DIAGNOSTICS = 1U;

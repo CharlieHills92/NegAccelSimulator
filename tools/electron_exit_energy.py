@@ -2,21 +2,29 @@
 """Per-beamlet energy spectrum of the electrons leaving the accelerator.
 
 Reads the exit-plane dump a finished case writes to
-``<case>/Summary/<case>final_map_outside.txt``, keeps the electrons, assigns each
-one to a beamlet, and writes a text table plus a small-multiple histogram.
+``<case>/Summary/<case>final_map_outside.txt`` (or the ``.npy`` beside it, when
+the case set ``diagnostics.planes.emitterExportFormat``), keeps the electrons,
+assigns each one to a beamlet, and writes a text table plus a small-multiple
+histogram.
 
 Three things about that file drive the implementation:
 
-* Its header names the last three columns ``I[A] m[kg] q[C]``. The mass and
-  charge are not SI: they are in unified atomic mass units and in units of the
-  elementary charge (an electron reads ``0.000549`` and ``-1.000000``). Species
-  are therefore selected on those two numbers directly.
-* The file is written with ``%f``, i.e. six decimals. A macroparticle current is
-  of order 1e-7 A, so the current column truncates to ``-0.000000`` for every
-  H- and to 0 or 1e-6 for an electron. It carries no usable information and is
-  ignored. Weights come from the species total reported in the run's own
-  ``<case>_E_grid_power_summary.txt`` instead, shared equally over the
-  macroparticles found here -- see ``--help`` on the uniform-weight assumption.
+* The mass and charge columns are not SI: they are in unified atomic mass units
+  and in units of the elementary charge (an electron reads ``0.000549`` and
+  ``-1.000000``), because IBSimu's DIAG_MASS is ``p.m()/MASS_U`` and DIAG_CHARGE
+  is ``p.q()/CHARGE_E``. Species are therefore selected on those two numbers
+  directly. Files written before Dec 2026 carry a header that calls them
+  ``m[kg] q[C]``, which they have never been.
+* **The current column is only trustworthy in files written after Dec 2026.**
+  It used to be written with ``%f``, six decimals, against a macroparticle
+  current of order 1e-7 to 1e-6 A: every H- row truncated to ``-0.000000`` and
+  every electron row to one digit or zero. The writer now uses nine-decimal
+  scientific. This script still ignores the column and takes weights from the
+  species total in the run's own ``<case>_E_grid_power_summary.txt``, shared
+  equally over the macroparticles found here -- see ``--help`` on the
+  uniform-weight assumption -- so that it reads old and new dumps alike. Using
+  the per-particle currents is now possible and would be better; it is a change
+  to the weighting, so it has not been made here silently.
 * Electrons leave the grounded grid at a few hundred keV, where gamma is about
   1.6: the non-relativistic kinetic energy is ~50% low. The relativistic form is
   used, and the result is cross-checked against the power the run reports.
@@ -54,14 +62,43 @@ def _case_paths(case_dir: Path) -> tuple[Path, Path, Path]:
     )
 
 
+def _binary_twin(path: Path) -> Path:
+    """The .npy a case writes when emitterExportFormat is binary or both."""
+    return path.with_suffix(".npy") if path.suffix == ".txt" else Path(str(path) + ".npy")
+
+
 def read_exit_dump(path: Path) -> np.ndarray:
-    if not path.exists():
-        raise SystemExit(f"exit-plane dump not found: {path}")
-    return np.loadtxt(path)
+    """The dump as a plain (N, 9) float array, from either the text or the .npy form.
+
+    Prefers the text file when both exist, so that a case written with "both" reads
+    the same way it always did. The .npy is a structured array -- named columns,
+    float64, exact -- and is flattened here to keep one array shape downstream.
+    """
+    if path.exists():
+        return np.loadtxt(path)
+    binary = _binary_twin(path)
+    if binary.exists():
+        table = np.load(binary)
+        if table.dtype.names is None:
+            return np.atleast_2d(table)
+        return np.column_stack([table[name] for name in table.dtype.names])
+    raise SystemExit(f"exit-plane dump not found: {path} (nor {binary})")
 
 
 def exit_plane_z(path: Path) -> float | None:
-    """The z the dump was taken at, as the file itself states it."""
+    """The z the dump was taken at, as the file itself states it.
+
+    The .npy carries no header, but its third column is that same z for every
+    particle, which is where the value comes from in that case.
+    """
+    if not path.exists():
+        binary = _binary_twin(path)
+        if not binary.exists():
+            return None
+        table = np.load(binary)
+        if len(table) == 0:
+            return None
+        return float(table["z"][0] if table.dtype.names else table[0][2])
     with path.open() as handle:
         for line in handle:
             if not line.startswith("#"):
