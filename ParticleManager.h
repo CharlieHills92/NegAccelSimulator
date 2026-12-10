@@ -43,6 +43,17 @@ struct BeamletTag {
 #include "trajectorydiagnostics.hpp"
 #include "random.hpp"
 
+/*! \brief How the exit-plane dump is written.
+ *
+ *  Text stays the default: the readers under tools/ parse it, and a case that says nothing
+ *  keeps the file it had. Binary is a .npy next to it -- same columns, float64, exact.
+ */
+enum EmitterExportFormat {
+    EMITTER_EXPORT_TEXT = 0,
+    EMITTER_EXPORT_BINARY = 1,
+    EMITTER_EXPORT_BOTH = 2
+};
+
 /**
  * @class ParticleManager
  * @brief Handles particle database and particle-related operations
@@ -162,9 +173,13 @@ public:
      * @param emitname Emitter name
      * @param zloc Z location
      * @param output_folder Output folder path
-     * @return Filename of saved emitter
+     * @param format Text, binary .npy, or both
+     * @return Filename of saved emitter; the text file when one was written, else the .npy
      */
-    std::string saveEmitter(const std::string& emitname, double zloc, const std::string& output_folder);
+    std::string saveEmitter(const std::string& emitname,
+                            double zloc,
+                            const std::string& output_folder,
+                            EmitterExportFormat format = EMITTER_EXPORT_TEXT);
 
     /**
      * @brief Check extracted current density at EG

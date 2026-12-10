@@ -331,6 +331,7 @@ private:
     std::vector<double> DIAGNOSTIC_SAMPLE_Z_POSITIONS;
     double DIAGNOSTIC_SUMMARY_Z_POSITION;
     double DIAGNOSTIC_EMITTER_EXPORT_Z_POSITION;
+    std::string DIAGNOSTIC_EMITTER_EXPORT_FORMAT;
     double DIAGNOSTIC_TRANSMISSION_PLANE_Z_POSITION;
     double DIAGNOSTIC_APERTURE_RADIUS;
     uint DIAGNOSTIC_WRITE_PER_SPECIES_DIAGNOSTICS;
@@ -653,6 +654,8 @@ public:
     double getDiagnosticSummaryZPosition() const { return DIAGNOSTIC_SUMMARY_Z_POSITION; }
     bool hasDiagnosticEmitterExportZPosition() const { return DIAGNOSTIC_EMITTER_EXPORT_Z_POSITION >= 0.0; }
     double getDiagnosticEmitterExportZPosition() const { return DIAGNOSTIC_EMITTER_EXPORT_Z_POSITION; }
+    /*! \brief "text", "binary" or "both" for the exit-plane dump; "text" when unset. */
+    const std::string& getDiagnosticEmitterExportFormat() const { return DIAGNOSTIC_EMITTER_EXPORT_FORMAT; }
     bool hasDiagnosticTransmissionPlaneZPosition() const { return DIAGNOSTIC_TRANSMISSION_PLANE_Z_POSITION >= 0.0; }
     double getDiagnosticTransmissionPlaneZPosition() const { return DIAGNOSTIC_TRANSMISSION_PLANE_Z_POSITION; }
     double getDiagnosticApertureRadiusMeters() const { return DIAGNOSTIC_APERTURE_RADIUS; }

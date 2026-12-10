@@ -9,6 +9,7 @@
 #include "SimulationParameters.h"
 #include "globals.h"
 #include "my_diagnostics.h"
+#include "NpyWriter.h"
 
 #include <random>
 #include <cstdlib>
@@ -869,55 +870,112 @@ void ParticleManager::analyzeParticleEndLocations(const SimulationParameters& pa
     }
 }
 
-string ParticleManager::saveEmitter(const string& emitname, double zloc, const string& output_folder) {
+namespace {
+
+/// Columns of the exit-plane dump, in the order trajectories_at_plane fills them, and in
+/// the units IBSimu hands over. m and q are NOT SI: DIAG_MASS is p.m()/MASS_U and
+/// DIAG_CHARGE is p.q()/CHARGE_E (particledatabaseimp.hpp:256-261), so they come in u and
+/// in e. The header this writer used to print said "m[kg] q[C]", which is what the units
+/// are not, and anything that believed it was out by 1e-27 and 1e-19 respectively.
+const char* const EMITTER_COLUMNS[9] = {
+    "x", "y", "z", "vx", "vy", "vz", "I", "m", "q"
+};
+const char* const EMITTER_COLUMN_HEADER =
+    "x[m] y[m] z[m] vx[m/s] vy[m/s] vz[m/s] I[A] m[u] q[e]";
+const size_t EMITTER_COLUMN_COUNT = 9;
+
+/// Swap a trailing ".txt" for ".npy", or append it when there is no such suffix.
+string binaryEmitterPath(const string& text_path) {
+    const string suffix = ".txt";
+    if (text_path.size() >= suffix.size() &&
+        text_path.compare(text_path.size() - suffix.size(), suffix.size(), suffix) == 0) {
+        return text_path.substr(0, text_path.size() - suffix.size()) + ".npy";
+    }
+    return text_path + ".npy";
+}
+
+} // namespace
+
+string ParticleManager::saveEmitter(const string& emitname,
+                                    double zloc,
+                                    const string& output_folder,
+                                    EmitterExportFormat format) {
     string filename = output_folder + emitname;
-    
+
     if (!particles) {
         throw Error(ERROR_LOCATION, "No particle database available to save emitter");
     }
-    
+
     ibsimu.message(1) << "Saving particles at z = " << zloc << " m to emitter file: " << filename << endl;
-    
+
+    const bool want_text = (format != EMITTER_EXPORT_BINARY);
+    const bool want_binary = (format != EMITTER_EXPORT_TEXT);
+    string primary_path = want_text ? filename : binaryEmitterPath(filename);
+
     try {
         // Create trajectory diagnostic data at the specified z location
         TrajectoryDiagnosticData tdata;
-        
+
         // Get trajectories at the specified plane
         particles->trajectories_at_plane(tdata, AXIS_Z, zloc, diagnostics);
-        
-        // Write emitter file
-        ofstream outfile(filename);
-        if (!outfile.is_open()) {
-            throw Error(ERROR_LOCATION, "Could not open file for writing: " + filename);
-        }
-        
-        // Write header with detailed information
-        outfile << "# Emitter file saved at z = " << zloc << " m" << endl;
-        outfile << "# Format: x[m] y[m] z[m] vx[m/s] vy[m/s] vz[m/s] I[A] m[kg] q[C]" << endl;
-        outfile << "# Number of particles: " << tdata.traj_size() << endl;
-        
-        if (tdata.traj_size() > 0) {
-            for (uint32_t i = 0; i < tdata.traj_size(); i++) {
-                // Write particle data: x, y, z, vx, vy, vz, current, mass, charge
-                outfile << fixed << setprecision(6)
-                        << tdata(i, 0) << " "  // x position
-                        << tdata(i, 1) << " "  // y position  
-                        << tdata(i, 2) << " "  // z position
-                        << tdata(i, 3) << " "  // vx velocity
-                        << tdata(i, 4) << " "  // vy velocity
-                        << tdata(i, 5) << " "  // vz velocity
-                        << tdata(i, 6) << " "  // current
-                        << tdata(i, 7) << " "  // mass
-                        << tdata(i, 8) << endl; // charge
+        const uint32_t particle_count = tdata.traj_size();
+
+        if (want_text) {
+            // Write emitter file
+            ofstream outfile(filename.c_str());
+            if (!outfile.is_open()) {
+                throw Error(ERROR_LOCATION, "Could not open file for writing: " + filename);
             }
-            
-            ibsimu.message(1) << "Saved " << tdata.traj_size() << " particles to emitter file" << endl;
+
+            // Write header with detailed information
+            outfile << "# Emitter file saved at z = " << zloc << " m" << endl;
+            outfile << "# Format: " << EMITTER_COLUMN_HEADER << endl;
+            outfile << "# Number of particles: " << particle_count << endl;
+
+            // scientific, not fixed. Under fixed with six decimals a macroparticle current
+            // of order 1e-6 A printed as a single digit -- every row of a 355 A/m2 SPIDER
+            // run read exactly "-0.000006" -- so the per-particle weights came out
+            // identical and their sum was 6% light against the run's own summary. The
+            // electron mass, 5.49e-4 u, kept three digits. Nine decimals in scientific
+            // form is ten significant digits on every column regardless of magnitude.
+            // That is short of the seventeen a float64 needs to round-trip exactly; use
+            // the binary format where the exact value matters.
+            outfile << scientific << setprecision(9);
+            for (uint32_t i = 0; i < particle_count; i++) {
+                // Write particle data: x, y, z, vx, vy, vz, current, mass, charge
+                for (size_t c = 0; c < EMITTER_COLUMN_COUNT; ++c) {
+                    outfile << tdata(i, c);
+                    outfile << (c + 1 < EMITTER_COLUMN_COUNT ? " " : "\n");
+                }
+            }
+
+            outfile.close();
+        }
+
+        if (want_binary) {
+            const string binary_path = binaryEmitterPath(filename);
+            std::vector<double> flat;
+            flat.reserve(static_cast<size_t>(particle_count) * EMITTER_COLUMN_COUNT);
+            for (uint32_t i = 0; i < particle_count; i++) {
+                for (size_t c = 0; c < EMITTER_COLUMN_COUNT; ++c) {
+                    flat.push_back(tdata(i, c));
+                }
+            }
+            const std::vector<string> columns(EMITTER_COLUMNS,
+                                              EMITTER_COLUMNS + EMITTER_COLUMN_COUNT);
+            if (!npy::write_table(binary_path, columns, flat, particle_count)) {
+                throw Error(ERROR_LOCATION, "Could not write binary emitter file: " + binary_path);
+            }
+            ibsimu.message(1) << "Binary emitter saved to: " << binary_path
+                              << " (numpy.load gives a structured array; z is the 'z' column)" << endl;
+        }
+
+        if (particle_count > 0) {
+            ibsimu.message(1) << "Saved " << particle_count << " particles to emitter file" << endl;
         } else {
             ibsimu.message(1) << "Warning: No particles found at z = " << zloc << " m" << endl;
         }
-        
-        outfile.close();
-        
+
     } catch (const Error& e) {
         logfile << "ERROR in saveEmitter: IBSimu Error occurred" << endl;
         ibsimu.message(1) << "Error saving emitter file" << endl;
@@ -927,9 +985,9 @@ string ParticleManager::saveEmitter(const string& emitname, double zloc, const s
         ibsimu.message(1) << "Error saving emitter file: " << e.what() << endl;
         throw Error(ERROR_LOCATION, "Error saving emitter: " + string(e.what()));
     }
-    
-    ibsimu.message(1) << "Emitter saved to: " << filename << endl;
-    return filename;
+
+    ibsimu.message(1) << "Emitter saved to: " << primary_path << endl;
+    return primary_path;
 }
 
 bool ParticleManager::checkEGExtractedCurrent(double oriJ, double& extsimJ, const SimulationParameters& params) {

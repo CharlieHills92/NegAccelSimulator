@@ -117,3 +117,39 @@ It verifies its own output by re-reading the file it just wrote and exits
 non-zero if the agreement with the input profile is worse than the requested
 tolerance. That bounds the interpolation only -- when the profile was read off a
 printed figure, the digitisation is the larger error by far.
+
+## The exit-plane dump
+
+A finished case writes every particle crossing the export plane to
+`Summary/<case>final_map_outside.txt`: nine columns, `x y z vx vy vz I m q`.
+Two things to know about it.
+
+**The units are not what the old header said.** `m` is in u and `q` in e, not kg
+and C — IBSimu's `DIAG_MASS` is `p.m()/MASS_U` and `DIAG_CHARGE` is
+`p.q()/CHARGE_E`. An electron reads `5.486e-04` and `-1.0`. The header printed
+`m[kg] q[C]` until Dec 2026.
+
+**The current column is only usable in files written after Dec 2026.** It used
+to go out as `%f`, six decimals, against a macroparticle current of order 1e-6 A:
+every row of a 355 A/m² SPIDER run read exactly `-0.000006`, so the weights were
+all identical and their sum came out 6% under the run's own summary. The writer
+now uses nine-decimal scientific, which is ten significant digits on every column
+whatever its magnitude.
+
+Set `diagnostics.planes.emitterExportFormat` to `binary` or `both` to get a
+`.npy` beside it:
+
+```python
+import numpy as np
+a = np.load("Summary/<case>final_map_outside.npy")
+a["I"].sum()        # exact float64, columns addressed by name
+```
+
+It is a structured float64 array, so it round-trips the simulator's values
+exactly where the text form rounds to ten digits, and it is about 2.5x smaller.
+`.npy` rather than HDF5 because the writer is sixty lines of `NpyWriter.h` with
+no library behind it, while HDF5 would put a hard dependency into a build that
+today needs only GSL, GTK and cairo; `.npy` rather than `.npz` because a zip
+container earns its keep when there are several arrays to bundle and there is one
+table here. The plane position, which the text header carries, is the `z` column.
+Default stays `text`, so a case that says nothing writes what it always wrote.
