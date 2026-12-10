@@ -414,16 +414,10 @@ void GeometryManager::exportGeometryToVTK(const string& filename) {
                    ((value << 24) & 0xFF000000);
         };
         
-        auto swap_endian_float = [](float value) -> float {
-            union { float f; uint32_t i; } u;
-            u.f = value;
-            u.i = ((u.i >> 24) & 0x000000FF) | 
-                  ((u.i >> 8)  & 0x0000FF00) | 
-                  ((u.i << 8)  & 0x00FF0000) | 
-                  ((u.i << 24) & 0xFF000000);
-            return u.f;
-        };
-        
+        // No float swapper here: this exporter writes only int scalars as binary, and the
+        // ORIGIN and SPACING floats go out in the ASCII header, where byte order does not
+        // apply. The copy that used to sit here was never called.
+
         // Write VTK header (ASCII)
         file << "# vtk DataFile Version 3.0" << endl;
         file << "IBSIMU Geometry Export (Solid/Vacuum)" << endl;

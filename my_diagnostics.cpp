@@ -35,7 +35,6 @@
 #include <readascii.hpp>
 
 //#include "parameters_BUG.h"
-//#include "BUG_geom.h" // this geometry should be fine now!
 
 
 /*
@@ -85,8 +84,8 @@ double CalcolaDivergenza (std::vector<double> &v,std::vector<double> &vz,std::ve
          cout << "NaN in a particle n. "<< i << " in divergence calculation!" << endl;
        }
        argomento_div += thetaj2 * pesoj;
-       thetaj2 = 0.0;
-       pesoj = 0.0; 
+       // thetaj2 and pesoj are declared inside this loop and reinitialised every pass, so
+       // the two zeroing statements that used to close the body were dead stores.
     }
    double divergenza = sqrt(argomento_div);
 

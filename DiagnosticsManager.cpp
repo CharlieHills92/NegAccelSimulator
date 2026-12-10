@@ -968,7 +968,7 @@ namespace {
 /// The species channels partition the arriving load: PD_HM..PD_H3P plus PD_OTHER sum to
 /// PD_TOTAL exactly. The two electron sub-channels are a FURTHER split of PD_E and so
 /// OVERLAP it -- "secondary electron" means two different populations here: electrons
-/// emitted from an electrode surface (raw gen >= 100, the EAMCC surface model) and electrons
+/// emitted from an electrode surface (raw gen >= 100, the surface model) and electrons
 /// born in the gas by stripping or ionisation (gen < 100). Summing PD_E with either
 /// sub-channel double-counts.
 enum PdChannel {
@@ -1032,7 +1032,7 @@ struct SurfaceDeposit {
 /// out-of-mesh coordinates (geometry.cpp:343-354). Neither is a physical surface, and
 /// marching cubes only triangulates nodes with boundary number >= 7 (geometry.cpp:1669), so
 /// no triangle exists there to bin onto. Deposits on those rows are reported separately
-/// rather than counted as binning failures. Same threshold the EAMCC callback uses to
+/// rather than counted as binning failures. Same threshold the surface callback uses to
 /// decide whether an impact hit a grid at all.
 const int FIRST_SOLID_ROW_ID = 7;
 
@@ -2025,7 +2025,7 @@ std::vector<double> DiagnosticsManager::analyzeGridPowerLoads(const ParticleData
                 }
 
                 // Invariant: net POWER cannot be negative. Emission is budget-capped in
-                // THCallback_surf_EAMCC -- Eout is clamped to the running Elost and each
+                // SurfaceInteractionCallback -- Eout is clamped to the running Elost and each
                 // secondary electron is gated on Elost >= SECONDARY_ELECTRON_ENERGY -- so
                 // the energy leaving a surface can never exceed the energy that arrived.
                 // A negative value means the ledger and the arrival post-pass disagree,
@@ -2039,7 +2039,7 @@ std::vector<double> DiagnosticsManager::analyzeGridPowerLoads(const ParticleData
                     ibsimu.message(1) << "WARNING: net power on row " << row_id << " is "
                                       << net_p << " W (gross " << power_per_solid[row_id]
                                       << " W, emitted " << emitted_p << " W). Emission "
-                                      << "exceeds arrival, which the EAMCC energy budget "
+                                      << "exceeds arrival, which the surface-model energy budget "
                                       << "should forbid." << endl;
                 }
             }

@@ -50,7 +50,7 @@ class _ReactionDefinition:
     scale_energy_by_ion_mass: bool = True
 
 
-_DEFAULT_DENSITY_PROFILE_PATH = "densprofiles/MTF_dens.dens"
+_DEFAULT_DENSITY_PROFILE_PATH = "densprofiles/MITICA_1ap_dens.txt"
 _GAS_SPECIES_BY_FAMILY = {
     "H": "H2",
     "D": "D2",

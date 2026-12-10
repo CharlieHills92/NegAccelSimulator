@@ -65,7 +65,7 @@ double evaluate_configured_cross_section( const string& reaction_id,
 	// THCallback.h, which supplies 1.0 for electrons, the one projectile that is not a
 	// hydrogen isotope and whose tables are indexed by its own energy.
 	//
-	// Do NOT align this with THCallback_surf_EAMCC's RN/RE/eta_ion, which divide by the
+	// Do NOT align this with SurfaceInteractionCallback's RN/RE/eta_ion, which divide by the
 	// absolute projectile mass in u. Those fits exist only for ATOMIC HYDROGEN, so every
 	// projectile must be mapped back onto an H atom; here each species already has its
 	// own table. Different table conventions, hence legitimately different divisors.

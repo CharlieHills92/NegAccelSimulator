@@ -7,7 +7,7 @@
     "description": "User-facing Python-side input file organized by geometry, boundary conditions, particles, gas, physics, run controls, and outputs."
   },
   "geometry": {
-    "path": "tools/Templates/MTF.json"
+    "path": "tools/Templates/MITICA_1ap.json"
   },
   "boundaryConditions": {
     "boundaries": [
@@ -172,10 +172,14 @@
     "enabled": true,
     "fields": [
       {
-        "name": "external",
-        "sourceType": "file",
+        "name": "long-range",
+        "sourceType": "constant",
         "scale": 1.0,
-        "filePath": "Bfield_MTF/EXTfield.fld"
+        "constantValue": {
+          "bx": 0.001,
+          "by": 0.0,
+          "bz": 0.0
+        }
       }
     ],
     "plotProfile": {
@@ -192,9 +196,9 @@
   },
   "gasInteractions": {
     "densityProfile": {
-      "name": "mtf-background",
-      "species": "H2",
-      "path": "densprofiles/MTF_dens.dens"
+      "name": "mitica-1ap-background",
+      "species": "D2",
+      "path": "densprofiles/MITICA_1ap_dens.txt"
     },
     "stripping": {
       "enabled": true,
@@ -388,7 +392,7 @@
   },
   "surfaceInteractions": {
     "enabled": false,
-    "model": "EAMCC",
+    "model": "fubiani-2008",
     "minimumImpactZMeters": 0.007,
     "maximumSecondaryElectrons": 26,
     "secondaryElectronEnergyEV": 10.0,

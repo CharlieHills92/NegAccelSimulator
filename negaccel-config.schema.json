@@ -805,7 +805,7 @@
             "model": {
               "type": "string",
               "enum": [
-                "EAMCC"
+                "fubiani-2008"
               ]
             },
             "minimumImpactZMeters": {
@@ -818,7 +818,7 @@
             },
             "secondaryElectronEnergyEV": {
               "$ref": "#/$defs/nonNegativeNumber",
-              "description": "Birth energy of a true secondary electron [eV]. EAMCC uses a fixed value rather than sampling the 0-50 eV spectrum (Fubiani et al. 2008, Sec. II A). Default 10.0. 0 means 'unset, keep the default': a 0 eV secondary would be born at rest."
+              "description": "Birth energy of a true secondary electron [eV]. The model uses a fixed value rather than sampling the 0-50 eV spectrum (Fubiani et al. 2008, Sec. II A). Default 10.0. 0 means 'unset, keep the default': a 0 eV secondary would be born at rest."
             },
             "debug": {
               "type": "boolean"

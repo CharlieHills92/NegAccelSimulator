@@ -6,6 +6,28 @@ from pathlib import Path
 from . import WorkflowError, authored_to_runtime_case
 
 
+def _fit_iteration_planes(case: dict) -> dict:
+    """Keep outputs.iteration planes inside whatever geometry a test substituted.
+
+    The example case targets the full MITICA accelerator, so its second iteration plane
+    sits at 0.565 m. A test that swaps in a short extractor-only geometry inherits that
+    plane and trips the domain check -- a fixture artefact, not the behaviour under test.
+    Clamping to the substituted domain keeps each test exercising its own subject.
+    """
+    geometry = case.get("geometry", {})
+    if "domain" not in geometry:
+        # File-backed geometry: the example's planes already match it, nothing to clamp.
+        return case
+    domain = geometry["domain"]
+    z_min = float(domain["zStartMeters"])
+    z_max = z_min + float(domain["zSizeMeters"])
+    iteration = case.get("outputs", {}).get("iteration", {})
+    planes = iteration.get("planeZPositionsMeters")
+    if planes:
+        iteration["planeZPositionsMeters"] = [min(max(p, z_min), z_max) for p in planes]
+    return case
+
+
 class DiagnosticsRegressionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -83,7 +105,7 @@ class DiagnosticsRegressionTest(unittest.TestCase):
             },
         }
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
         diagnostics = runtime["diagnostics"]
 
         self.assertEqual([0.01, 0.02, 0.03], diagnostics["planes"]["sampleZPositionsMeters"])
@@ -131,7 +153,7 @@ class DiagnosticsRegressionTest(unittest.TestCase):
         diagnostics.setdefault("summary", {}).pop("transmissionPlaneZPositionMeters", None)
         case["diagnostics"] = diagnostics
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
         resolved = runtime["diagnostics"]
 
         self.assertEqual([0.0, 0.009, 0.015, 0.026], resolved["planes"]["sampleZPositionsMeters"])
@@ -200,7 +222,7 @@ class DiagnosticsRegressionTest(unittest.TestCase):
         }
 
         with self.assertRaises(WorkflowError) as ctx:
-            authored_to_runtime_case(case)
+            authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertIn("outside geometry.domain z range", str(ctx.exception))
 
@@ -236,7 +258,7 @@ class DiagnosticsRegressionTest(unittest.TestCase):
             sources[0]["uniform"]["heightMeters"] = 0.02
 
         with self.assertRaises(WorkflowError) as ctx:
-            authored_to_runtime_case(case)
+            authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertIn("outside geometry.domain bounds", str(ctx.exception))
         self.assertIn("bad definitions", str(ctx.exception))
@@ -272,7 +294,7 @@ class DiagnosticsRegressionTest(unittest.TestCase):
             sources[0].setdefault("uniform", {})["centerMeters"] = [0.0, 0.0, 0.0]
             sources[0]["uniform"]["heightMeters"] = 0.02
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertEqual([0.0, 0.0, 0.0], runtime["particleSources"][0]["uniform"]["centerMeters"])
 
@@ -336,7 +358,7 @@ class DiagnosticsRegressionTest(unittest.TestCase):
             },
         }
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertEqual(0.085, runtime["diagnostics"]["planes"]["summaryZPositionMeters"])
         self.assertEqual(0.085, runtime["diagnostics"]["summary"]["transmissionPlaneZPositionMeters"])
@@ -346,7 +368,7 @@ class DiagnosticsRegressionTest(unittest.TestCase):
         case.pop("diagnostics", None)
 
         with self.assertRaises(WorkflowError) as ctx:
-            authored_to_runtime_case(case)
+            authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertIn("diagnostics", str(ctx.exception))
 

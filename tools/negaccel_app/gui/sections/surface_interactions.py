@@ -12,7 +12,7 @@ def build_form(window) -> QFormLayout:
 
     model = QComboBox()
     model.setEditable(True)
-    model.addItems(["EAMCC"])
+    model.addItems(["fubiani-2008"])
     window.widgets["surfaceInteractions.model"] = model
 
     minimum_impact_z = window._double_spin(0.0, 10.0, 6, 0.001)
@@ -49,7 +49,7 @@ def populate(window, spec: dict[str, object]) -> None:
         surface = {}
 
     window.widgets["surfaceInteractions.enabled"].setChecked(bool(surface.get("enabled", False)))
-    set_combo_value(window.widgets["surfaceInteractions.model"], str(surface.get("model") or "EAMCC"))
+    set_combo_value(window.widgets["surfaceInteractions.model"], str(surface.get("model") or "fubiani-2008"))
     window.widgets["surfaceInteractions.minimumImpactZMeters"].setValue(
         float(surface.get("minimumImpactZMeters") or 0.0)
     )
@@ -69,7 +69,7 @@ def populate(window, spec: dict[str, object]) -> None:
 def collect(window, spec: dict[str, object]) -> None:
     spec["surfaceInteractions"] = {
         "enabled": window.widgets["surfaceInteractions.enabled"].isChecked(),
-        "model": window.widgets["surfaceInteractions.model"].currentText().strip() or "EAMCC",
+        "model": window.widgets["surfaceInteractions.model"].currentText().strip() or "fubiani-2008",
         "minimumImpactZMeters": float(window.widgets["surfaceInteractions.minimumImpactZMeters"].value()),
         "maximumSecondaryElectrons": int(window.widgets["surfaceInteractions.maximumSecondaryElectrons"].value()),
         "secondaryElectronEnergyEV": float(window.widgets["surfaceInteractions.secondaryElectronEnergyEV"].value()),

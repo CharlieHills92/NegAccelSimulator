@@ -25,7 +25,7 @@
  * ManageSimulation::initializeIbsimu() forces ibsimu.set_thread_count(1) whenever
  * getIncludeSurfaceCollisions() > 0 (ManageSimulation_New.cpp:101-103). The mutex below
  * is future-proofing only. If that thread-count heuristic is ever relaxed, note that
- * THCallback_surf_EAMCC's single shared _rng (MTRandom) would race as well, and the
+ * SurfaceInteractionCallback's single shared _rng (MTRandom) would race as well, and the
  * callback's _current_hit_solid scratch member would need to become thread-local.
  */
 
@@ -58,7 +58,7 @@ struct SurfaceEvent {
 /**
  * @brief Append-only collection of SurfaceEvents for one trajectory-tracking pass.
  *
- * Written during pdb->iterate_trajectories() by THCallback_surf_EAMCC, then read by
+ * Written during pdb->iterate_trajectories() by SurfaceInteractionCallback, then read by
  * DiagnosticsManager after tracking has finished. Reads and writes never overlap, which
  * is why events() may hand out a bare reference.
  */

@@ -19,7 +19,7 @@
 #include "particledatabase.hpp"
 #include "funct.h"
 #include "THCallback.h"
-#include "THCallback_surf_EAMCC.h"
+#include "SurfaceInteractionCallback.h"
 #include "CallbackThreading.h"
 
 #include <algorithm>
@@ -545,7 +545,11 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
                 parameters->getCrossSectionProcesses();
             // Create stripping callback objects if not already created
             if (thcstr == nullptr) {
-                static double mass = parameters->getMIons();
+                // Plain local, not static. The callback constructors take double& so they
+                // need an lvalue, which is why this was static; but a static initialises
+                // once per process, so a second run_simulation() pass (the JEXT
+                // current-matching loop makes up to five) would keep the first value.
+                double mass = parameters->getMIons();
                 string density_profile = parameters->getStrippingDensityProfile();
                 // Same threshold as the secondaries callback below: iterations 1..N-1 and
                 // iteration N must gate stripping identically.
@@ -554,7 +558,11 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
                                              parameters->getStrippingMinimumZ());
             }
             if (thcsec == nullptr) {
-                static double mass = parameters->getMIons();
+                // Plain local, not static. The callback constructors take double& so they
+                // need an lvalue, which is why this was static; but a static initialises
+                // once per process, so a second run_simulation() pass (the JEXT
+                // current-matching loop makes up to five) would keep the first value.
+                double mass = parameters->getMIons();
                 string density_profile = parameters->getStrippingDensityProfile();
                 double secondary_z_min = parameters->getStrippingMinimumZ();
                 thcsec = new THCallback_secondaries(pdb, mass, periodicity, cross_section_processes,
@@ -576,7 +584,7 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
             }
         }
         
-        // Initialize surface collision callback (EAMCC) - only on last iteration.
+        // Initialize surface collision callback - only on last iteration.
         // The callback caches Geometry& and ParticleDataBase3D*, so it must be rebuilt
         // whenever either has been recreated; surfaceCollisionCallback was cleared at
         // the top of this run_simulation() call for exactly that reason.
@@ -588,7 +596,7 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
                     bool debug_surf = debugprint || parameters->getSurfaceCollisionsDebug();
                     Geometry* geom = geometryManager->getGeometry();
                     if (geom) {
-                        surfaceCollisionCallback.reset(new THCallback_surf_EAMCC(
+                        surfaceCollisionCallback.reset(new SurfaceInteractionCallback(
                             *geom,
                             pdb,
                             mass,
@@ -607,7 +615,7 @@ void ManageSimulation::run_simulation(bool pdbincycle) {
                     surfaceCollisionCallback->setEventLedger(&surfaceEventLedger);
                     diagnosticsManager->setSurfaceEventLedger(&surfaceEventLedger);
                     pdb->set_trajectory_end_callback(surfaceCollisionCallback.get());
-                    if (debug) logfile << "DEBUG: Surface collision callback (EAMCC) enabled on last iteration" << endl;
+                    if (debug) logfile << "DEBUG: Surface collision callback enabled on last iteration" << endl;
                 }
             } else {
                 // Not last iteration: disable surface collisions
@@ -1064,16 +1072,16 @@ bool ManageSimulation::trace_particles_with_loaded_fields(bool use_stripping) {
             ibsimu.message(1) << "Stripping disabled for particle tracing" << endl;
         }
         
-        // Initialize surface collision callback (EAMCC secondary particle generation)
-        THCallback_surf_EAMCC* thc_surf = nullptr;
+        // Initialize surface collision callback (secondary particle generation)
+        SurfaceInteractionCallback* thc_surf = nullptr;
         
         if (parameters->getIncludeSurfaceCollisions() > 0) {
-            ibsimu.message(1) << "Setting up surface collision callback (EAMCC)..." << endl;
+            ibsimu.message(1) << "Setting up surface collision callback..." << endl;
             
             double mass = parameters->getMIons();
             bool debug_surf = debug || parameters->getSurfaceCollisionsDebug();
             
-            thc_surf = new THCallback_surf_EAMCC(
+            thc_surf = new SurfaceInteractionCallback(
                 *geometry,
                 pdb,
                 mass,
@@ -1084,7 +1092,7 @@ bool ManageSimulation::trace_particles_with_loaded_fields(bool use_stripping) {
                 parameters->getSurfaceSecondaryElectronEnergyEV());
             pdb->set_trajectory_end_callback(thc_surf);
             
-            ibsimu.message(1) << "Surface collision callback enabled (EAMCC model)" << endl;
+            ibsimu.message(1) << "Surface collision callback enabled" << endl;
             ibsimu.message(1) << "  - Electron backscattering and secondary emission" << endl;
             ibsimu.message(1) << "  - Ion backscattering and secondary electron emission" << endl;
             ibsimu.message(1) << "  - Surface-generated particles use generation offset +101" << endl;
@@ -1422,8 +1430,7 @@ void ManageSimulation::export_geometry_to_vtk(const std::string& base_filename) 
 
     // Create VTK directory if it doesn't exist
     string vtk_dir = base_filename.substr(0, base_filename.find_last_of('/'));
-    string mkdir_cmd = "mkdir -p " + vtk_dir;
-    system(mkdir_cmd.c_str());
+    FileManager::ensureDirectory(vtk_dir);
     
     ibsimu.message(1) << "Exporting geometry to VTK format at simulation start..." << endl;
     ibsimu.message(1) << "VTK directory: " << vtk_dir << endl;
@@ -1471,8 +1478,7 @@ void ManageSimulation::export_simulation_results_to_vtk(const std::string& base_
     
     // Create VTK directory if it doesn't exist
     string vtk_dir = base_filename.substr(0, base_filename.find_last_of('/'));
-    string mkdir_cmd = "mkdir -p " + vtk_dir;
-    system(mkdir_cmd.c_str());
+    FileManager::ensureDirectory(vtk_dir);
     
     ibsimu.message(1) << "Exporting complete simulation results to VTK format..." << endl;
     

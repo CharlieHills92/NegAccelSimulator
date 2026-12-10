@@ -881,7 +881,8 @@ SimulationParameters::SimulationParameters()
     // Fus. Eng. Des. 192 (2023) 113621, Sec. 2, and 4 eV the emission energy there.
     BEAM_HALO_ENABLED(0U),
     BEAM_HALO_CURRENT_FRACTION_PERCENT(8.0),
-    BEAM_HALO_AXIAL_ENERGY_EV(4.0) {
+    BEAM_HALO_AXIAL_ENERGY_EV(4.0),
+    BEAM_HALO_RANDOM_SEED(20261005ULL) {
 }
 
 void SimulationParameters::readParametersFromFile(const string& input) {
@@ -1033,6 +1034,9 @@ void SimulationParameters::parseJsonFile(const string& configFile) {
                 throw Error(ERROR_LOCATION, "beamHalo.axialEnergyEV must be > 0");
             }
             BEAM_HALO_AXIAL_ENERGY_EV = e0;
+        }
+        if (halo.contains("randomSeed")) {
+            BEAM_HALO_RANDOM_SEED = halo.at("randomSeed").get<unsigned long long>();
         }
     }
 
@@ -1961,6 +1965,7 @@ void SimulationParameters::setDefaultValues() {
     BEAM_HALO_ENABLED = 0U;
     BEAM_HALO_CURRENT_FRACTION_PERCENT = 8.0;
     BEAM_HALO_AXIAL_ENERGY_EV = 4.0;
+    BEAM_HALO_RANDOM_SEED = 20261005ULL;
     DIAGNOSTIC_GRID_POWER_RANGES.clear();
     DIAGNOSTIC_MENISCUS_PLOT = DiagnosticMeniscusPlotDefinition();
     N_SOLIDS = 0U;

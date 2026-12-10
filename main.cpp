@@ -81,32 +81,6 @@ bool isAbsolutePath(const string& path) {
 	return !path.empty() && path[0] == '/';
 }
 
-void ensureDirectoryExists(const string& path) {
-	if (path.empty()) {
-		return;
-	}
-
-	string current;
-	for (size_t index = 0; index < path.size(); ++index) {
-		current += path[index];
-		if (path[index] != '/' && index + 1 != path.size()) {
-			continue;
-		}
-
-		string directory = current;
-		while (!directory.empty() && directory[directory.size() - 1] == '/') {
-			directory.erase(directory.size() - 1);
-		}
-		if (directory.empty()) {
-			continue;
-		}
-
-		if (mkdir(directory.c_str(), 0777) == -1 && errno != EEXIST) {
-			throw Error(ERROR_LOCATION, "Could not create directory " + directory + ": " + strerror(errno));
-		}
-	}
-}
-
 string resolveLogFilePath(const string& foldname, const string& configured_log_file, const string& case_tag) {
 	string filename = configured_log_file.empty() ? case_tag + "_log.log" : configured_log_file;
 	if (!isAbsolutePath(filename)) {
@@ -115,7 +89,8 @@ string resolveLogFilePath(const string& foldname, const string& configured_log_f
 
 	const size_t slash = filename.find_last_of('/');
 	if (slash != string::npos) {
-		ensureDirectoryExists(filename.substr(0, slash));
+		// Shared implementation; this file used to carry a second, near-identical copy.
+		FileManager::ensureDirectory(filename.substr(0, slash));
 	}
 	return filename;
 }

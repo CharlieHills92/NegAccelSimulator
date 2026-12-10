@@ -6,6 +6,28 @@ from pathlib import Path
 from . import WorkflowError, authored_to_runtime_case
 
 
+def _fit_iteration_planes(case: dict) -> dict:
+    """Keep outputs.iteration planes inside whatever geometry a test substituted.
+
+    The example case targets the full MITICA accelerator, so its second iteration plane
+    sits at 0.565 m. A test that swaps in a short extractor-only geometry inherits that
+    plane and trips the domain check -- a fixture artefact, not the behaviour under test.
+    Clamping to the substituted domain keeps each test exercising its own subject.
+    """
+    geometry = case.get("geometry", {})
+    if "domain" not in geometry:
+        # File-backed geometry: the example's planes already match it, nothing to clamp.
+        return case
+    domain = geometry["domain"]
+    z_min = float(domain["zStartMeters"])
+    z_max = z_min + float(domain["zSizeMeters"])
+    iteration = case.get("outputs", {}).get("iteration", {})
+    planes = iteration.get("planeZPositionsMeters")
+    if planes:
+        iteration["planeZPositionsMeters"] = [min(max(p, z_min), z_max) for p in planes]
+    return case
+
+
 class SolverSettingsRegressionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -33,7 +55,7 @@ class SolverSettingsRegressionTest(unittest.TestCase):
             },
         }
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
         solver = runtime["simulation"]["solver"]
 
         self.assertEqual("bicgstab", solver["type"])
@@ -100,7 +122,7 @@ class SolverSettingsRegressionTest(unittest.TestCase):
             },
         }
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
         solver = runtime["simulation"]["solver"]
 
         self.assertEqual("multigrid", solver["type"])
@@ -152,7 +174,7 @@ class SolverSettingsRegressionTest(unittest.TestCase):
         }
 
         with self.assertRaises(WorkflowError) as ctx:
-            authored_to_runtime_case(case)
+            authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertIn("maximum allowed 3", str(ctx.exception))
         self.assertIn("141 x 141 x 181", str(ctx.exception))
@@ -163,7 +185,7 @@ class SolverSettingsRegressionTest(unittest.TestCase):
             "serverCommand": "srun --pty /bin/bash",
         }
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertIn("execution", runtime)
         self.assertEqual("srun --pty /bin/bash", runtime["execution"]["serverCommand"])
@@ -173,7 +195,7 @@ class SolverSettingsRegressionTest(unittest.TestCase):
         case = self._base_case()
         case["particles"]["plasma"]["initialPlasmaMaxZMeters"] = 0.0125
 
-        runtime = authored_to_runtime_case(case)
+        runtime = authored_to_runtime_case(_fit_iteration_planes(case))
 
         self.assertEqual(0.0125, runtime["simulation"]["solver"]["initialPlasmaMaxZMeters"])
 

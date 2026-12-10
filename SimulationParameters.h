@@ -348,6 +348,11 @@ private:
     uint BEAM_HALO_ENABLED;
     double BEAM_HALO_CURRENT_FRACTION_PERCENT;
     double BEAM_HALO_AXIAL_ENERGY_EV;
+    // Seed for the halo sampling generator. Fixed by default so a run is reproducible, but
+    // settable, because it used to be a literal in ParticleManager with no way to vary it:
+    // every case of a scan then drew the identical halo realization, so repeat runs were
+    // correlated and could not be used as independent samples.
+    unsigned long long BEAM_HALO_RANDOM_SEED;
 
 public:
     SimulationParameters();
@@ -557,7 +562,7 @@ public:
      *  unit-weight macroparticle is the dominant source of population growth in a run with
      *  surface collisions enabled. With this set to N the same yield is carried by at most
      *  N weighted macroparticles, which is mean-preserving -- see
-     *  THCallback_surf_EAMCC::generateSecondaryElectrons for the derivation.
+     *  SurfaceInteractionCallback::generateSecondaryElectrons for the derivation.
      *
      *  0 restores the original one-macroparticle-per-electron sampler exactly.
      */
@@ -565,7 +570,7 @@ public:
 
     /*! \brief Per-impact cap on secondary electrons from ONE ion or neutral impact.
      *
-     *  Reaches THCallback_surf_EAMCC::generateSecondaryElectrons as lsec_max: once this
+     *  Reaches SurfaceInteractionCallback::generateSecondaryElectrons as lsec_max: once this
      *  many have been emitted from a single impact the sampler stops, even if the yield
      *  eta_SEC would allow more. Default 26, matching the Fortran (ion_surf_coll.f:101).
      *
@@ -582,7 +587,7 @@ public:
 
     /*! \brief Birth energy of a true secondary electron [eV].
      *
-     *  EAMCC emits true secondaries at a fixed energy rather than sampling the 0-50 eV
+     *  Fubiani et al. emit true secondaries at a fixed energy rather than sampling the 0-50 eV
      *  spectrum, on the grounds that it is negligible next to the energy gained in the
      *  accelerating field (Fubiani et al. 2008, Sec. II A). Default 10.0 eV, their value.
      *
@@ -660,6 +665,8 @@ public:
     /// Halo current as a percentage of the summed core source current.
     double getBeamHaloCurrentFractionPercent() const { return BEAM_HALO_CURRENT_FRACTION_PERCENT; }
     double getBeamHaloAxialEnergyEV() const { return BEAM_HALO_AXIAL_ENERGY_EV; }
+    /// Seed for the halo sampling generator; set beamHalo.randomSeed to vary it per run.
+    unsigned long long getBeamHaloRandomSeed() const { return BEAM_HALO_RANDOM_SEED; }
     bool hasDiagnosticGridPowerRanges() const { return !DIAGNOSTIC_GRID_POWER_RANGES.empty(); }
     const std::vector<DiagnosticGridRangeDefinition>& getDiagnosticGridPowerRanges() const {
         return DIAGNOSTIC_GRID_POWER_RANGES;

@@ -18,7 +18,7 @@ An authoring geometry block now looks like this:
 
 ```json
 "geometry": {
-  "path": "tools/Templates/MTF.json"
+  "path": "tools/Templates/MITICA_1ap.json"
 }
 ```
 
