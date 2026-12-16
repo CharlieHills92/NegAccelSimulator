@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 using json = nlohmann::json;
@@ -895,6 +896,19 @@ void SimulationParameters::readParametersFromFile(const string& input) {
     }
 
     parseJsonFile(input);
+
+    // IBSimu's nsimp model takes the plasma potential as the energy Ep of the fast positive
+    // ions and divides by it (EpotSolver: _plB = -1/Ep). Ep <= 0 makes the first nonlinear
+    // solve start from NaN and BiCGSTAB fails with "convergence failure" one iteration
+    // later, far from the cause. The default U_PLASMA is 0, so a case that omits the key
+    // fails the same way. Refuse it here, before any mesh is built.
+    if (SHIELD_MODEL == 0U && !(U_PLASMA > 0.0)) {
+        ostringstream msg;
+        msg << "simulation.solver.plasmaPotentialVolts must be > 0 for the nsimp plasma model "
+            << "(got " << U_PLASMA << " V; typical value 3.0 V): " << input;
+        throw Error(ERROR_LOCATION, msg.str());
+    }
+
     cout << "Using JSON configuration from: " << input << endl;
 }
 

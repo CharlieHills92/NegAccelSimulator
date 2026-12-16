@@ -81,7 +81,8 @@ def _default_particles_spec(family: str = "H") -> dict[str, object]:
             "model": "nsimp",
             "initialPlasmaMaxZMeters": 7.0e-3,
             "positiveIonTemperatureEV": 0.8,
-            "plasmaPotentialVolts": 0.0,
+            # nsimp divides by the plasma potential: 0 V makes the first nonlinear solve NaN.
+            "plasmaPotentialVolts": 3.0,
         },
     }
 
@@ -183,7 +184,7 @@ def _legacy_particles_spec(spec: dict[str, object]) -> dict[str, object]:
                 "particles",
                 "plasma",
                 "plasmaPotentialVolts",
-                default=nested_get(spec, "particleSource", "plasmaPotentialVolts", default=0.0),
+                default=nested_get(spec, "particleSource", "plasmaPotentialVolts", default=3.0),
             )
         )
     else:
@@ -1491,7 +1492,8 @@ class _ParticlesWorkspaceWidget(QWidget):
         initial_plasma_max_z = plasma.get("initialPlasmaMaxZMeters")
         self._initial_plasma_max_z.setValue(float(initial_plasma_max_z if initial_plasma_max_z is not None else 7.0e-3))
         self._positive_ion_temp.setValue(float(plasma.get("positiveIonTemperatureEV") or 0.8))
-        self._plasma_potential.setValue(float(plasma.get("plasmaPotentialVolts") or 0.0))
+        plasma_potential = plasma.get("plasmaPotentialVolts")
+        self._plasma_potential.setValue(float(plasma_potential if plasma_potential is not None else 3.0))
         self._tanh_width.setValue(float(plasma.get("tanhWidthEV") or 1.0))
         self._meniscus_voltage.setValue(float(plasma.get("meniscusVoltageVolts") or 0.0))
 

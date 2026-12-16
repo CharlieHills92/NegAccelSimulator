@@ -165,7 +165,7 @@
       "model": "nsimp",
       "initialPlasmaMaxZMeters": 0.007,
       "positiveIonTemperatureEV": 0.8,
-      "plasmaPotentialVolts": 0.0
+      "plasmaPotentialVolts": 3.0
     }
   },
   "magneticField": {
