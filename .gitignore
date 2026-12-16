@@ -1,0 +1,51 @@
+# Build artifacts
+build/
+*.o
+*.d
+NegAccelExec
+NegAccelExec.*
+test_species_isotope
+
+# Bootstrapped IBSimu tree and installed library/headers
+libibsimu_patched/
+lib/
+include/*
+!include/nlohmann/
+include/nlohmann/*
+!include/nlohmann/json.hpp
+
+# Patch leftovers
+*.orig
+*.rej
+
+# Field maps and other machine-specific input data are not distributed
+*.fld
+Bfields/
+BFields/
+
+# Simulation output
+**/Data/
+**/Plots/
+**/Summary/
+**/VTK/
+*_rt.json
+negaccel-scan-project-*/
+negaccel-scan-project-*.json
+*.scn
+
+# Logs, analysis artefacts
+*.log
+*.out
+debug_*.txt
+THCdebug.txt
+*.csv
+*.mat
+
+# Editor / tooling state
+.claude/
+.mcp.json
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+.DS_Store
